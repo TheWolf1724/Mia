@@ -1,0 +1,9 @@
+# Requisitos (según el usuario, 28 dic 2026)
+- App Android "MIA: Tu asistente menstrual", inspirada en Flo, sin sus limitaciones de pago.
+- Registro completo de ciclo y salud, fácil de usar.
+- Predicción que aprende de los propios registros: más datos, más exactitud.
+- Recordatorios cuando toca registrar, con seguimiento persistente si se olvida en el día.
+- Actualización automática desde releases de GitHub (código privado, APK público).
+- Segura, optimizada y funcional; cumplimiento de las normas aplicables.
+- El usuario irá añadiendo detalles.
+- Por ahora todo se hace en local (git local); GitHub y la autoactualización se activan más adelante.

@@ -1,0 +1,36 @@
+# Android / Gradle
+.gradle/
+build/
+**/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+# IDE
+.idea/
+*.iml
+.vscode/
+# Firma y secretos (NUNCA en git)
+*.jks
+*.keystore
+keystore.properties
+*.pem
+*.key
+.env*
+google-services.json
+# Binarios
+*.apk
+*.aab
+*.apks
+# Ingeniería inversa: material de terceros, nunca se sube
+analisis-local/
+*.xapk
+# Datos personales y copias
+*.db
+*.sqlite
+*.miabackup
+# Sistema
+.DS_Store
+*.swp
+*~
+*.log
