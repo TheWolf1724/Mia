@@ -31,6 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.thewolf1724.mia.ui.icons.MiaIcons
+import io.github.thewolf1724.mia.ui.icons.IconRefs
 import io.github.thewolf1724.mia.core.Settings
 import io.github.thewolf1724.mia.core.forecast
 import kotlinx.coroutines.launch
@@ -135,13 +137,13 @@ fun CalendarScreen(today: LocalDate, onOpen: (LocalDate) -> Unit) {
                 }
             }
             if (!editing) OutlinedButton({ editing = true }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                Icon(Icons.Rounded.WaterDrop, null, Modifier.size(18.dp), LocalCycleColors.current.period)
+                Icon(MiaIcons.vector("flow"), null, Modifier.size(18.dp), LocalCycleColors.current.period)
                 Spacer(Modifier.width(8.dp))
                 Text("Editar días de regla")
             }
             if (!editing) DayPanel(selected, today, marks(selected), dayEntries.filter { it.date == selected }.mapNotNull { e ->
                 val c = categories.firstOrNull { it.id == e.categoryId } ?: return@mapNotNull null
-                e.optionId?.let { id -> options.firstOrNull { it.id == id }?.let { "${it.emoji} ${it.name}" } }
+                e.optionId?.let { id -> options.firstOrNull { it.id == id }?.name }
                     ?: e.value?.let { "${c.name}: ${it.clean()} ${c.unit}".trim() }
                     ?: e.text?.let { "${c.name}" }
             }, onOpen)

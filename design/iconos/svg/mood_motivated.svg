@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <title>Motivación</title>
+  <path d="M2.5 20 L9.5 9 L13.2 14.4 L15.6 11 L21.5 20 Z"/>
+  <line x1="9.5" y1="9" x2="9.5" y2="3.2"/>
+  <path d="M9.5 3.4 H14 L13 5 L14 6.6 H9.5" fill="currentColor"/>
+</svg>

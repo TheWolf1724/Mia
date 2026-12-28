@@ -9,6 +9,29 @@ Formato: Keep a Changelog. Versionado: SemVer.
   frase de paso de 12 caracteres o 5 palabras, permisos de notificaciones y alarmas exactas, avisos siempre
   discretos con bloqueo, FLAG_SECURE desde el primer fotograma, R8 elimina `Log`.
 
+## [0.3.0] - 2026-12-28
+Iconos propios en lugar de emojis y bienvenida con permisos explicados y guía de uso.
+### Cambiado
+- Fuera todos los emojis visibles: cada categoría y cada opción preconfigurada tiene un icono propio y reconocible
+  (158 iconos vectoriales, rejilla 24, trazo 1,75, esquinas redondeadas, tintados con el tema claro/oscuro).
+  Fuente única en `design/iconos/svg/`; `design/iconos/iconos.py` genera `ui/icons/MiaIconData.kt` y la lámina de revisión.
+- Escalas graduadas: flujo (puntos → gota con poco/medio/todo relleno → gota con gotas), energía (batería de 1 a 5),
+  deseo (corazón cada vez más lleno). Temas íntimos con símbolos sobrios (gotas, texturas, corazones, escudo).
+- La escala de cantidad de la regla, los chips de análisis, la intensidad y la lista de Categorías usan los iconos.
+- Crear o editar categorías y opciones: galería con todos los iconos (por grupos) más 22 generales, en lugar del selector de emojis.
+- Bienvenida: un permiso por pantalla (notificaciones en Android 13+, alarmas exactas en Android 12+; solo si faltan),
+  explicando para qué sirve y qué pasa si no se concede, con «Permitir» y «Ahora no»; recuerda que MIA no usa internet.
+- Bienvenida: guía breve de 4 pantallas con ilustraciones propias (Hoy y el anillo, registrar con +, calendario,
+  avisos y personalizar). «Omitir tutorial» siempre visible: guarda lo ya contestado, no pide permisos y deja la app lista.
+- Ajustes → «Guía de uso» para volver a verla. Quien actualiza con la app ya configurada no ve de nuevo la bienvenida.
+### Corregido
+- Hoy: la fila «¿Cómo estás hoy?» podía quedar desplazada y ocultar lo más usado al cargar el historial.
+### Datos y compatibilidad
+- Sin migración: el campo `emoji` guarda ahora `mia:<icono>` para lo nuevo. Lo preconfigurado se resuelve por su clave
+  estable; los emojis antiguos de elementos creados por la persona se traducen al icono más parecido (o a uno genérico).
+  Las copias de seguridad mantienen el mismo formato (las de 0.1–0.2 se importan sin cambios).
+- Test nuevo `IconsTest`: toda clave del catálogo tiene icono, trazados válidos, compatibilidad con emojis antiguos.
+
 ## [0.2.0] - 2026-12-28
 Rediseño completo de la interfaz (docs/diseno/sistema-de-diseno.md). Sin cambios en engine/, data/, security/, reminders/ ni contratos.
 ### Cambiado

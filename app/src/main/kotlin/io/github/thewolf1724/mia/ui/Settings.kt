@@ -73,6 +73,8 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
                 MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer) { onOpen("backup") }
         }
         Group("MIA") {
+            NavRow("Guía de uso", Icons.Rounded.School, "Cómo funciona MIA en cuatro pantallas", c.luteal, c.onLuteal) { onOpen("guide") }
+            RowDivider()
             NavRow("Acerca de MIA", Icons.Rounded.Info, "Versión, avisos y licencias", c.luteal, c.onLuteal) { onOpen("about") }
             RowDivider()
             NavRow("Borrar todos los datos", Icons.Rounded.DeleteForever, null, MaterialTheme.colorScheme.errorContainer,

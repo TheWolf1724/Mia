@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <title>Música</title>
+  <path d="M9 17.5 V5.5 L19 3.5 V15.5"/>
+  <circle cx="6.6" cy="17.5" r="2.4"/>
+  <circle cx="16.6" cy="15.5" r="2.4"/>
+  <line x1="9" y1="9" x2="19" y2="7"/>
+</svg>

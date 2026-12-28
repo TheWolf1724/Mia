@@ -1,5 +1,7 @@
 package io.github.thewolf1724.mia.ui
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +34,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.thewolf1724.mia.ui.icons.MiaIcons
+import io.github.thewolf1724.mia.ui.icons.IconRefs
 import io.github.thewolf1724.mia.core.*
 import io.github.thewolf1724.mia.engine.Forecast
 import java.time.LocalDate
@@ -131,7 +135,7 @@ private fun Hero(
                 colors = ButtonDefaults.buttonColors(containerColor = cycle.period, contentColor = cycle.onPeriod),
                 contentPadding = PaddingValues(horizontal = 12.dp),
             ) {
-                Icon(Icons.Rounded.WaterDrop, null, Modifier.size(18.dp))
+                Icon(MiaIcons.vector("flow"), null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Me ha venido", maxLines = 2, textAlign = TextAlign.Center)
             }
@@ -156,10 +160,10 @@ private fun Forecasts(f: Forecast, o: Outlook, today: LocalDate, settings: Setti
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (o.daysLate > 0 && o.expectedPeriod != null) {
-                InfoTile(Modifier.weight(1f), Icons.Rounded.WaterDrop, "Fecha prevista", o.expectedPeriod.tiny(),
+                InfoTile(Modifier.weight(1f), MiaIcons.vector("flow"), "Fecha prevista", o.expectedPeriod.tiny(),
                     "sigue sin llegar", cycle.periodSoft, cycle.onPeriodSoft)
             } else if (next != null) {
-                InfoTile(Modifier.weight(1f), Icons.Rounded.WaterDrop, "Próxima regla", next.periodStart.tiny(),
+                InfoTile(Modifier.weight(1f), MiaIcons.vector("flow"), "Próxima regla", next.periodStart.tiny(),
                     "probable del ${next.range80.from.tiny()} al ${next.range80.to.tiny()}", cycle.periodSoft, cycle.onPeriodSoft)
             }
             if (window != null) {
@@ -231,10 +235,15 @@ private fun QuickLog(today: LocalDate, onLog: () -> Unit) {
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp))
             }
         }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(end = 8.dp)) {
+        // Al llegar el historial, lo frecuente se antepone; LazyRow conservaría la posición del primer elemento
+        // anterior (por su clave) y lo frecuente quedaría oculto a la izquierda: se vuelve al principio.
+        val rowState = rememberLazyListState()
+        val leading = quick.firstOrNull()?.second?.id
+        LaunchedEffect(leading) { rowState.scrollToItem(0) }
+        LazyRow(state = rowState, horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(end = 8.dp)) {
             items(quick, key = { it.second.id }) { (category, option) ->
                 val selected = todays.any { it.categoryId == category.id && it.optionId == option.id }
-                OptionBubble(option.emoji, option.name, selected, category.tint(), width = 72.dp) {
+                OptionBubble(option.icon, option.name, selected, category.tint(), width = 72.dp) {
                     context.write {
                         if (selected) removeEntry(today, category.id, option.id) else saveEntry(Entry(today, category.id, option.id))
                     }
@@ -244,10 +253,10 @@ private fun QuickLog(today: LocalDate, onLog: () -> Unit) {
     }
 }
 
-/** Opción redonda con emoji y nombre; seleccionada se rellena y lleva una marca. */
+/** Opción redonda con su icono y nombre; seleccionada se rellena y lleva una marca. */
 @Composable
 fun OptionBubble(
-    emoji: String, name: String, selected: Boolean, tint: Pair<Color, Color>, width: androidx.compose.ui.unit.Dp,
+    icon: androidx.compose.ui.graphics.vector.ImageVector, name: String, selected: Boolean, tint: Pair<Color, Color>, width: androidx.compose.ui.unit.Dp,
     level: Int = 0, onClick: () -> Unit,
 ) {
     val (container, content) = tint
@@ -264,7 +273,7 @@ fun OptionBubble(
                     .background(if (selected) container else MaterialTheme.colorScheme.surfaceContainerHighest)
                     .then(if (selected) Modifier.border(2.dp, content, CircleShape) else Modifier),
                 Alignment.Center,
-            ) { Text(emoji, fontSize = 24.sp, maxLines = 1) }
+            ) { Icon(icon, null, Modifier.size(28.dp), if (selected) content else MaterialTheme.colorScheme.onSurfaceVariant) }
             if (selected) Box(
                 Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(content), Alignment.Center,
             ) { Icon(Icons.Rounded.Check, null, Modifier.size(14.dp), container) }

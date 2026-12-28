@@ -17,6 +17,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.thewolf1724.mia.ui.icons.MiaIcons
+import io.github.thewolf1724.mia.ui.icons.IconRefs
 import io.github.thewolf1724.mia.core.*
 
 @Composable
@@ -37,7 +39,7 @@ fun CategoriesScreen(onBack: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         BigButton("Nueva categoría", icon = Icons.Rounded.Add) {
-            editCategory = Category(0, "", "⭐", Kind.CHIPS, position = (categories.maxOfOrNull { it.position } ?: 0) + 1)
+            editCategory = Category(0, "", IconRefs.encode("x_tag"), Kind.CHIPS, position = (categories.maxOfOrNull { it.position } ?: 0) + 1)
         }
         categories.sortedBy { it.position }.forEach { category ->
             val own = options.filter { it.categoryId == category.id }
@@ -82,7 +84,8 @@ fun CategoriesScreen(onBack: () -> Unit) {
                                 Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 20.dp, end = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(option.emoji, fontSize = 20.sp, modifier = Modifier.width(36.dp))
+                                Icon(option.icon, null, Modifier.padding(end = 12.dp).size(24.dp),
+                                    if (option.hidden) MaterialTheme.colorScheme.outline else category.tint().second)
                                 Text(
                                     option.name, Modifier.weight(1f),
                                     color = if (option.hidden) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
@@ -100,7 +103,7 @@ fun CategoriesScreen(onBack: () -> Unit) {
                                 }
                             }
                         }
-                        TextButton({ editOption = Option(0, category.id, "", "⭐") }, Modifier.padding(start = 8.dp)) {
+                        TextButton({ editOption = Option(0, category.id, "", IconRefs.encode("x_star")) }, Modifier.padding(start = 8.dp)) {
                             Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Nueva opción")
                         }
                     }
@@ -111,14 +114,14 @@ fun CategoriesScreen(onBack: () -> Unit) {
 
     editCategory?.let { c ->
         EditItemDialog(
-            if (c.id == 0L) "Nueva categoría" else "Editar categoría", c.name, c.emoji,
+            if (c.id == 0L) "Nueva categoría" else "Editar categoría", c.name, IconRefs.forCategory(c),
             kind = c.kind, unit = c.unit, chooseKind = c.id == 0L, onDismiss = { editCategory = null },
         ) { name, emoji, kind, unit ->
             context.write { saveCategory(c.copy(name = name, emoji = emoji, kind = kind, unit = unit)) }
         }
     }
     editOption?.let { o ->
-        EditItemDialog(if (o.id == 0L) "Nueva opción" else "Editar opción", o.name, o.emoji, onDismiss = { editOption = null }) { name, emoji, _, _ ->
+        EditItemDialog(if (o.id == 0L) "Nueva opción" else "Editar opción", o.name, IconRefs.forOption(o), onDismiss = { editOption = null }) { name, emoji, _, _ ->
             context.write { saveOption(o.copy(name = name, emoji = emoji)) }
         }
     }

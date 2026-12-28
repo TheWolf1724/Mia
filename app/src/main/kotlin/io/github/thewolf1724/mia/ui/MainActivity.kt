@@ -189,6 +189,7 @@ private fun Root(activity: FragmentActivity) {
                     "cycle" -> CycleSettingsScreen { sub = "" }
                     "privacy" -> PrivacyScreen(activity) { sub = "" }
                     "backup" -> BackupScreen { sub = "" }
+                    "guide" -> GuideScreen { sub = "" }
                     else -> AboutScreen { sub = "" }
                 }
             }

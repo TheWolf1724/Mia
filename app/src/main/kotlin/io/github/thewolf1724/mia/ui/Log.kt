@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.thewolf1724.mia.ui.icons.MiaIcons
+import io.github.thewolf1724.mia.ui.icons.IconRefs
 import io.github.thewolf1724.mia.core.*
 import io.github.thewolf1724.mia.data.Catalog
 import java.text.Normalizer
@@ -175,7 +177,7 @@ private fun PeriodCard(date: LocalDate, inPeriod: Boolean, flow: Category?, opti
                     .padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                IconBadge(Icons.Rounded.WaterDrop, cycle.period, cycle.onPeriod, 44.dp)
+                IconBadge(MiaIcons.vector("flow"), cycle.period, cycle.onPeriod, 44.dp)
                 Column(Modifier.weight(1f)) {
                     Text("Regla", style = MaterialTheme.typography.titleMedium)
                     Text(if (inPeriod) "Marcado como día de regla" else "Toca para marcar este día", style = MaterialTheme.typography.bodySmall)
@@ -192,7 +194,7 @@ private fun PeriodCard(date: LocalDate, inPeriod: Boolean, flow: Category?, opti
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 levels.forEachIndexed { i, option ->
                     val selected = own.any { it.optionId == option.id }
-                    FlowLevel(option.name, i, selected, Modifier.weight(1f)) {
+                    FlowLevel(option, selected, Modifier.weight(1f)) {
                         context.write {
                             // Escala de un solo valor: al elegir un nivel se quitan los demás.
                             levels.filter { it.id != option.id && own.any { e -> e.optionId == it.id } }
@@ -211,7 +213,8 @@ private fun PeriodCard(date: LocalDate, inPeriod: Boolean, flow: Category?, opti
                     val selected = own.any { it.optionId == option.id }
                     FilterChip(
                         selected, { context.write { if (selected) removeEntry(date, flow.id, option.id) else saveEntry(Entry(date, flow.id, option.id)) } },
-                        { Text("${option.emoji} ${option.name}") },
+                        { Text(option.name) },
+                        leadingIcon = { Icon(option.icon, null, Modifier.size(18.dp)) },
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = cycle.period, selectedLabelColor = cycle.onPeriod,
                             labelColor = cycle.onPeriodSoft),
                     )
@@ -221,9 +224,10 @@ private fun PeriodCard(date: LocalDate, inPeriod: Boolean, flow: Category?, opti
     }
 }
 
-/** Un nivel de flujo: 0 = manchado (punto), 1..4 gotas. */
+/** Un nivel de flujo con su icono graduado (manchado, gota cada vez más llena, gota con gotas). */
 @Composable
-private fun FlowLevel(name: String, level: Int, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun FlowLevel(option: Option, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val name = option.name
     val cycle = LocalCycleColors.current
     val fg = if (selected) cycle.onPeriod else cycle.period
     Column(
@@ -234,12 +238,7 @@ private fun FlowLevel(name: String, level: Int, selected: Boolean, modifier: Mod
             .padding(vertical = 12.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.height(28.dp), Alignment.Center) {
-            if (level == 0) Box(Modifier.size(8.dp).clip(CircleShape).background(fg))
-            else Row(horizontalArrangement = Arrangement.spacedBy((-5).dp)) {
-                repeat(level) { Icon(Icons.Rounded.WaterDrop, null, Modifier.size(if (level > 2) 15.dp else 20.dp), fg) }
-            }
-        }
+        Icon(option.icon, null, Modifier.size(28.dp), fg)
     }
 }
 
@@ -249,7 +248,7 @@ private fun FrequentCard(date: LocalDate, quick: List<Pair<Category, Option>>, e
     Section(if (learned) "Lo que más usas" else "Para empezar", Icons.Rounded.Star) {
         Grid(quick) { (category, option), width ->
             val selected = entries.any { it.categoryId == category.id && it.optionId == option.id }
-            OptionBubble(option.emoji, option.name, selected, category.tint(), width) {
+            OptionBubble(option.icon, option.name, selected, category.tint(), width) {
                 context.write { if (selected) removeEntry(date, category.id, option.id) else saveEntry(Entry(date, category.id, option.id)) }
             }
         }
@@ -310,7 +309,7 @@ private fun OptionGrid(date: LocalDate, category: Category, options: List<Option
     val tint = category.tint()
     Grid(options, extra = { width -> AddBubble(width, onAdd) }) { option, width ->
         val entry = entries.firstOrNull { it.optionId == option.id }
-        OptionBubble(option.emoji, option.name, entry != null, tint, width, entry?.intensity ?: 0) {
+        OptionBubble(option.icon, option.name, entry != null, tint, width, entry?.intensity ?: 0) {
             context.write {
                 if (entry != null) removeEntry(date, category.id, option.id) else saveEntry(Entry(date, category.id, option.id))
             }
@@ -326,7 +325,10 @@ private fun OptionGrid(date: LocalDate, category: Category, options: List<Option
         Text("¿Con qué intensidad? (opcional)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         selected.forEach { (option, entry) ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("${option.emoji} ${option.name}", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(option.icon, null, Modifier.size(20.dp), tint.second)
+                    Text(option.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     listOf(1 to "Leve", 2 to "Media", 3 to "Fuerte").forEachIndexed { i, (n, name) ->
                         SegmentedButton(
@@ -362,12 +364,12 @@ private fun AddBubble(width: Dp, onClick: () -> Unit) {
     }
 }
 
-/** Crear una opción propia dentro de una categoría (nombre + emoji). */
+/** Crear una opción propia dentro de una categoría (nombre + icono). */
 @Composable
 fun AddOptionDialog(category: Category, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    EditItemDialog("Nueva opción en ${category.name}", "", "⭐", onDismiss = onDismiss) { name, emoji, _, _ ->
-        context.write { saveOption(Option(0, category.id, name, emoji)) }
+    EditItemDialog("Nueva opción en ${category.name}", "", "x_star", onDismiss = onDismiss) { name, icon, _, _ ->
+        context.write { saveOption(Option(0, category.id, name, icon)) }
     }
 }
 
@@ -448,21 +450,18 @@ private fun Note(date: LocalDate, category: Category, stored: String) {
     )
 }
 
-/** Emojis sugeridos al crear categorías u opciones. */
-val EMOJI_CHOICES = listOf(
-    "⭐", "💊", "🤕", "😴", "🏃", "☕", "💇", "🩹", "🌸", "🍓", "🥑", "🧘", "📚", "🎧", "🌧️", "☀️",
-    "💤", "🥰", "😤", "🤧", "🍷", "🚴", "🧴", "🩺",
-)
-
-/** Diálogo de nombre + emoji (y tipo/unidad si se crea una categoría). */
+/**
+ * Diálogo de nombre + icono (y tipo/unidad si se crea una categoría). [icon] es el id del icono actual;
+ * onSave recibe el valor que se guarda en la base ("mia:<id>").
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditItemDialog(
-    title: String, name: String, emoji: String, kind: Kind? = null, unit: String = "", chooseKind: Boolean = false,
+    title: String, name: String, icon: String, kind: Kind? = null, unit: String = "", chooseKind: Boolean = false,
     onDismiss: () -> Unit, onSave: (String, String, Kind, String) -> Unit,
 ) {
     var n by remember { mutableStateOf(name) }
-    var e by remember { mutableStateOf(emoji) }
+    var e by remember { mutableStateOf(icon) }
     var k by remember { mutableStateOf(kind ?: Kind.CHIPS) }
     var u by remember { mutableStateOf(unit) }
     AlertDialog(
@@ -471,31 +470,23 @@ fun EditItemDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), Alignment.Center) {
-                        Text(e.ifBlank { "?" }, fontSize = 26.sp)
-                    }
+                    Box(
+                        Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer)
+                            .semantics { contentDescription = "Icono elegido: ${MiaIcons.label(e)}" },
+                        Alignment.Center,
+                    ) { Icon(MiaIcons.vector(e), null, Modifier.size(30.dp), MaterialTheme.colorScheme.onPrimaryContainer) }
                     OutlinedTextField(n, { n = it.take(40) }, Modifier.weight(1f), label = { Text("Nombre") }, singleLine = true)
                 }
-                Text("Emoji", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    EMOJI_CHOICES.forEach { s ->
-                        Box(
-                            Modifier.size(44.dp).clip(CircleShape)
-                                .background(if (e == s) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                                .then(if (e == s) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
-                                .selectable(e == s, role = Role.RadioButton) { e = s },
-                            Alignment.Center,
-                        ) { Text(s, fontSize = 22.sp) }
-                    }
-                }
-                OutlinedTextField(e, { e = it.take(8) }, Modifier.fillMaxWidth(), label = { Text("U otro emoji del teclado") }, singleLine = true)
                 if (chooseKind) {
                     Text("Tipo", style = MaterialTheme.typography.labelLarge)
                     Column(Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
                         Kind.entries.forEach { option ->
                             Row(
-                                Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(k == option, role = Role.RadioButton) { k = option }
-                                    .padding(horizontal = 12.dp),
+                                Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(k == option, role = Role.RadioButton) {
+                                    // Si aún lleva el icono genérico del tipo anterior, pasa al del nuevo tipo.
+                                    if (e == IconRefs.genericFor(k)) e = IconRefs.genericFor(option)
+                                    k = option
+                                }.padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 RadioButton(k == option, null)
@@ -507,13 +498,42 @@ fun EditItemDialog(
                 if (kind != null && (k == Kind.NUMBER || k == Kind.COUNTER)) {
                     OutlinedTextField(u, { u = it.take(10) }, Modifier.fillMaxWidth(), label = { Text("Unidad (opcional)") }, singleLine = true)
                 }
+                Text("Icono", style = MaterialTheme.typography.labelLarge)
+                IconGallery(e) { e = it }
             }
         },
         confirmButton = {
-            Button({ onSave(n.trim(), e.trim(), k, u.trim()); onDismiss() }, enabled = n.isNotBlank()) { Text("Guardar") }
+            Button({ onSave(n.trim(), IconRefs.encode(e), k, u.trim()); onDismiss() }, enabled = n.isNotBlank()) { Text("Guardar") }
         },
         dismissButton = { TextButton(onDismiss) { Text("Cancelar") } },
     )
+}
+
+/** Galería de iconos propios: generales y los de cada categoría, en grupos con título. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun IconGallery(selected: String, onPick: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        IconRefs.gallery.forEach { (group, ids) ->
+            Text(group, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                ids.forEach { id ->
+                    val on = id == selected
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape)
+                            .background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                            .then(if (on) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
+                            .selectable(on, role = Role.RadioButton) { onPick(id) }
+                            .semantics { contentDescription = MiaIcons.label(id) },
+                        Alignment.Center,
+                    ) {
+                        Icon(MiaIcons.vector(id), null, Modifier.size(26.dp),
+                            if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
 }
 
 val Kind.label get() = when (this) {

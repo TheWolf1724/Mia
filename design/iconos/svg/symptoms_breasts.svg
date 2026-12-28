@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <title>Pecho sensible</title>
+  <path d="M3 11.5 C5.5 10.2 9 10.6 12 13.4 C15 10.6 18.5 10.2 21 11.5"/>
+  <path d="M3 11.5 C3 16 5.5 18.5 8 18.5 C10.4 18.5 12 16.4 12 13.4 C12 16.4 13.6 18.5 16 18.5 C18.5 18.5 21 16 21 11.5"/>
+  <line x1="7" y1="10.6" x2="7" y2="4"/>
+  <line x1="17" y1="10.6" x2="17" y2="4"/>
+  <path d="M13 2 L7.5 12.5 H11.5 L10.5 22 L16.5 10.5 H12.5 Z" transform="translate(12 6.6) scale(0.24) translate(-12 -12)" fill="currentColor" stroke="none"/>
+</svg>

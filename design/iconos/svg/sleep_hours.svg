@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <title>Horas de sueño</title>
+  <circle cx="11" cy="13" r="8"/>
+  <polyline points="11 8.6 11 13 14 14.8"/>
+  <path d="M19.1 2.6 A2.8 2.8 0 1 0 21.2 6.24 A2.18 2.18 0 0 1 19.1 2.6 Z" fill="currentColor" stroke="none"/>
+</svg>

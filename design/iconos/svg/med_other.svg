@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <title>Otra medicación</title>
+  <rect x="6" y="7" width="12" height="14" rx="2.4"/>
+  <rect x="7.5" y="3" width="9" height="4" rx="1"/>
+  <line x1="12" y1="11.4" x2="12" y2="16.6"/>
+  <line x1="9.4" y1="14" x2="14.6" y2="14"/>
+</svg>

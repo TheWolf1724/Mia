@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <title>Analgésico</title>
+  <ellipse cx="12" cy="10" rx="8.5" ry="4.5"/>
+  <path d="M3.5 10 V13 C3.5 15.5 7.3 17.5 12 17.5 C16.7 17.5 20.5 15.5 20.5 13 V10"/>
+  <line x1="7.8" y1="10" x2="16.2" y2="10"/>
+</svg>

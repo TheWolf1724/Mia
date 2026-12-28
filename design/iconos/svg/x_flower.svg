@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <title>Flor</title>
+  <circle cx="12" cy="10" r="2.2"/>
+  <ellipse cx="12" cy="6" rx="2.3" ry="2.3"/>
+  <ellipse cx="15.8" cy="8.76" rx="2.3" ry="2.3"/>
+  <ellipse cx="14.35" cy="13.24" rx="2.3" ry="2.3"/>
+  <ellipse cx="9.65" cy="13.24" rx="2.3" ry="2.3"/>
+  <ellipse cx="8.2" cy="8.76" rx="2.3" ry="2.3"/>
+  <path d="M12 16 V21.5"/>
+  <path d="M12 19 C10.5 17 8.5 16.8 7.5 17.5 C8.5 19.5 10.5 19.5 12 19"/>
+</svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <title>Sueños intensos</title>
+  <path d="M7 16.5 H16.5 A4 4 0 0 0 17 8.6 A5.5 5.5 0 0 0 6.6 9.4 A3.6 3.6 0 0 0 7 16.5 Z"/>
+  <path d="M12 9.4 Q12 12 14.6 12 Q12 12 12 14.6 Q12 12 9.4 12 Q12 12 12 9.4 Z" fill="currentColor" stroke="none"/>
+  <circle cx="5" cy="20" r="1.2"/>
+  <circle cx="2.8" cy="22" r="0.6" fill="currentColor" stroke="none"/>
+</svg>

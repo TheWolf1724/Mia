@@ -1,11 +1,10 @@
-# Punto de continuación (28 dic 2026)
-**0.2.0 compilada (rediseño completo):** `MIA-0.2.0.apk` (firmada). Diseño: docs/diseno/sistema-de-diseno.md. Capturas: analisis-local/mia/v2/.
-Pruebas 0.1.0: docs/pruebas-0.1.0.md. Seguridad: docs/revision-seguridad.md.
+# Punto de continuación (28 dic 2026, noche)
+**0.3.0 (iconos propios + tour inicial omitible):** programada, compila, tests pasan, `MIA-0.3.0.apk` generado. Guardada en commit local.
 
-Pendiente:
-1. Probar 0.2.0 en móvil real y recoger opinión del diseño.
-2. Sin verificar en 0.2.0: pantalla de bloqueo con huella/PIN, copia/restauración, informe, TalkBack.
-3. Copia de seguridad de `~/Documents/MIA-firma/` (clave de firma y contraseña) fuera del PC.
-4. GitHub y autoactualización cuando se pida (la app no tiene permiso de internet).
+El agente se paró a petición del usuario cuando iba a probar la opción de omitir. Falta:
+1. Probar en emulador (AVD `mia-flo`): "Omitir tutorial" en instalación limpia, y actualizar desde 0.2.0 conservando datos (instalar MIA-0.2.0.apk, meter datos, instalar 0.3.0 encima).
+2. Revisar la lámina `analisis-local/mia/v3/lamina-iconos.png` (si no existe, generarla con `design/iconos/iconos.py`).
+3. Enseñar al usuario la lámina y las capturas del tour (`analisis-local/mia/v3/bien-*.png`) y recoger sus cambios.
+4. De antes: probar en móvil real, bloqueo, copia/restauración, informe; copiar `~/Documents/MIA-firma/` fuera del PC.
 
-Compilar: `./build.sh :app:assembleRelease`. Emulador: AVD `mia-flo`. Todo en local.
+Compilar: `./build.sh :app:assembleRelease`. Todo en local. Reglas: AGENTS.md (Sonnet = "jeannette", Opus = "icv").

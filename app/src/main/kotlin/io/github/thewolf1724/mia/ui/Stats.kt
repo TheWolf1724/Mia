@@ -37,14 +37,14 @@ private fun phaseOf(date: LocalDate, periods: List<Period>, averageCycle: Int, l
 /** Opciones más marcadas en cada fase (síntomas, ánimo y categorías propias). */
 fun symptomsByPhase(
     entries: List<Entry>, periods: List<Period>, categories: List<Category>, options: List<Option>, luteal: Int,
-): Map<Phase, List<Pair<String, Int>>> {
+): Map<Phase, List<Pair<Option, Int>>> {
     val wanted = categories.filter { it.kind == Kind.CHIPS && (it.key == Keys.SYMPTOMS || it.key == Keys.MOOD || !it.builtin) }
         .map { it.id }.toSet()
     val lengths = cycleRows(periods).mapNotNull { it.length }.filter { it in 15..90 }
     val average = if (lengths.isEmpty()) 28 else lengths.average().toInt()
-    val names = options.associate { it.id to "${it.emoji} ${it.name}" }
-    return entries.filter { it.categoryId in wanted && it.optionId in names }
-        .mapNotNull { e -> phaseOf(e.date, periods, average, luteal)?.let { it to names.getValue(e.optionId!!) } }
+    val byId = options.associateBy { it.id }
+    return entries.filter { it.categoryId in wanted && it.optionId in byId }
+        .mapNotNull { e -> phaseOf(e.date, periods, average, luteal)?.let { it to byId.getValue(e.optionId!!) } }
         .groupBy({ it.first }, { it.second })
         .mapValues { (_, list) -> list.groupingBy { it }.eachCount().toList().sortedByDescending { it.second }.take(5) }
 }

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <title>Compresa</title>
+  <rect x="7.5" y="2.5" width="9" height="19" rx="4.5"/>
+  <path d="M7.5 9.5 L4.3 10.6 C3.8 10.8 3.5 11.2 3.5 11.7 V12.3 C3.5 12.8 3.8 13.2 4.3 13.4 L7.5 14.5"/>
+  <path d="M16.5 9.5 L19.7 10.6 C20.2 10.8 20.5 11.2 20.5 11.7 V12.3 C20.5 12.8 20.2 13.2 19.7 13.4 L16.5 14.5"/>
+  <rect x="10" y="6.5" width="4" height="11" rx="2" opacity="0.45"/>
+</svg>

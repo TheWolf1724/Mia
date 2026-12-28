@@ -15,6 +15,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.thewolf1724.mia.ui.icons.MiaIcons
+import io.github.thewolf1724.mia.ui.icons.IconRefs
 import io.github.thewolf1724.mia.core.CustomReminder
 import io.github.thewolf1724.mia.core.Settings
 import java.time.DayOfWeek
@@ -40,7 +42,7 @@ fun RemindersScreen(onBack: () -> Unit) {
         val s = settings ?: return@Page
         PermissionCards()
         Group("Regla") {
-            SwitchRow("Avisos de regla", s.periodReminders, "Antes de la fecha y, si no la registras, insiste", Icons.Rounded.WaterDrop) { on ->
+            SwitchRow("Avisos de regla", s.periodReminders, "Antes de la fecha y, si no la registras, insiste", MiaIcons.vector("flow")) { on ->
                 update { it.copy(periodReminders = on) }
             }
             if (s.periodReminders) {

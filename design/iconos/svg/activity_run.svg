@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <title>Correr</title>
+  <circle cx="15" cy="4.2" r="2"/>
+  <polyline points="12.6 7.6 10.2 13.2"/>
+  <polyline points="6.5 10 9.2 8 12.6 7.6 15.4 10.4 18 10.8"/>
+  <polyline points="10.2 13.2 13.4 15.6 12.2 20.5"/>
+  <polyline points="10.2 13.2 8.4 17 4.6 17.4"/>
+</svg>

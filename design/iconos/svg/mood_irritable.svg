@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <title>Irritabilidad</title>
+  <circle cx="12" cy="12" r="9"/>
+  <line x1="7.2" y1="8.2" x2="10.4" y2="9.6"/>
+  <line x1="16.8" y1="8.2" x2="13.6" y2="9.6"/>
+  <circle cx="9" cy="11.2" r="0.95" fill="currentColor" stroke="none"/>
+  <circle cx="15" cy="11.2" r="0.95" fill="currentColor" stroke="none"/>
+  <line x1="9" y1="16" x2="15" y2="16"/>
+</svg>

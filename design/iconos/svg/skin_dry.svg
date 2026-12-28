@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <title>Piel seca</title>
+  <rect x="3.5" y="3.5" width="17" height="17" rx="4"/>
+  <polyline points="3.5 10 8 11.5 10.5 8 13 3.5"/>
+  <polyline points="8 11.5 9.6 16 7 20.5"/>
+  <polyline points="9.6 16 15 14.6 20.5 16.5"/>
+  <polyline points="15 14.6 15.8 9 20.5 8"/>
+</svg>

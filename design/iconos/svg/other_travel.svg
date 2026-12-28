@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <title>Viaje</title>
+  <rect x="3.5" y="7.5" width="17" height="12" rx="2.6"/>
+  <path d="M9 7.5 V5.5 A1.5 1.5 0 0 1 10.5 4 H13.5 A1.5 1.5 0 0 1 15 5.5 V7.5"/>
+  <line x1="8" y1="7.5" x2="8" y2="19.5"/>
+  <line x1="16" y1="7.5" x2="16" y2="19.5"/>
+</svg>

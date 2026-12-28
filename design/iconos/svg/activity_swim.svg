@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <title>Nadar</title>
+  <circle cx="16.6" cy="7.4" r="2"/>
+  <path d="M3.5 12.4 L8.6 9.2 L12.2 12.4"/>
+  <path d="M2.5 16 q1.6 -1.6 3.2 0 t3.2 0 t3.2 0 t3.2 0 t3.2 0 t3.2 0"/>
+  <path d="M2.5 20 q1.6 -1.6 3.2 0 t3.2 0 t3.2 0 t3.2 0 t3.2 0 t3.2 0" opacity="0.5"/>
+</svg>

@@ -29,6 +29,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.thewolf1724.mia.ui.icons.MiaIcons
+import io.github.thewolf1724.mia.ui.icons.IconRefs
 import io.github.thewolf1724.mia.core.*
 import io.github.thewolf1724.mia.engine.Forecast
 import kotlinx.coroutines.Dispatchers
@@ -87,11 +89,11 @@ fun AnalysisScreen(today: LocalDate) {
         }
         if (rows.isNotEmpty()) Section("Historial", Icons.Rounded.History) { History(rows.asReversed().take(12)) }
         PhaseCards(byPhase)
-        Section("Temperatura basal", Icons.Rounded.Thermostat) {
+        Section("Temperatura basal", MiaIcons.vector("temperature")) {
             Text("Últimos 90 días", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             LineChart(series(Keys.TEMPERATURE, today.minusDays(90)), "°C")
         }
-        Section("Peso", Icons.Rounded.MonitorWeight) {
+        Section("Peso", MiaIcons.vector("weight")) {
             Text("Último año", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             LineChart(series(Keys.WEIGHT, today.minusYears(1)), "kg")
         }
@@ -205,7 +207,7 @@ private fun History(rows: List<CycleRow>) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PhaseCards(byPhase: Map<Phase, List<Pair<String, Int>>>) {
+private fun PhaseCards(byPhase: Map<Phase, List<Pair<Option, Int>>>) {
     val c = LocalCycleColors.current
     Section("Lo más frecuente en cada fase", Icons.Rounded.DonutLarge) {
         if (byPhase.isEmpty()) Text("Registra síntomas o ánimo para ver patrones.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -223,9 +225,13 @@ private fun PhaseCards(byPhase: Map<Phase, List<Pair<String, Int>>>) {
                     Text(phase.label, style = MaterialTheme.typography.titleSmall)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    top.forEach { (name, n) ->
+                    top.forEach { (option, n) ->
                         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                            Text("$name · $n", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium)
+                            Row(Modifier.padding(start = 8.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(option.icon, null, Modifier.size(18.dp), color)
+                                Text("${option.name} · $n", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
                 }
@@ -284,7 +290,7 @@ private fun LineChart(points: List<Pair<LocalDate, Double>>, unit: String) {
 }
 
 private fun report(
-    today: LocalDate, settings: Settings, f: Forecast?, rows: List<CycleRow>, byPhase: Map<Phase, List<Pair<String, Int>>>,
+    today: LocalDate, settings: Settings, f: Forecast?, rows: List<CycleRow>, byPhase: Map<Phase, List<Pair<Option, Int>>>,
     categories: List<Category>, options: List<Option>, entries: List<Entry>, withNotes: Boolean,
 ): String = buildString {
     appendLine("INFORME DE CICLO - MIA")
@@ -303,7 +309,7 @@ private fun report(
     appendLine()
     appendLine("SÍNTOMAS MÁS FRECUENTES POR FASE (fases estimadas)")
     byPhase.entries.sortedBy { it.key }.forEach { (phase, top) ->
-        appendLine("${phase.label}: " + top.joinToString { "${it.first} (${it.second})" })
+        appendLine("${phase.label}: " + top.joinToString { "${it.first.name} (${it.second})" })
     }
     // Últimos 90 días de lo relevante para una consulta. Lo demás solo si se piden las notas.
     val since = today.minusDays(90)

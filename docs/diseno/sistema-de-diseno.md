@@ -1,4 +1,4 @@
-# Sistema de diseño de MIA (v0.2.0)
+# Sistema de diseño de MIA (v0.3.0)
 
 Rediseño completo de la interfaz tras la prueba de 0.1.0 («el diseño es horrible, súper tosco y difícil de usar»).
 Identidad propia: no se toman colores, iconos, ilustraciones, textos ni composición de Flo ni de ninguna otra app
@@ -95,13 +95,25 @@ Todo en `sp`: respeta el tamaño de letra del sistema.
 - Sin sombras: jerarquía por tono de superficie (surfaceContainerLow → High). Solo el botón central tiene 2 dp.
 - Objetivos táctiles ≥ 48 dp (burbujas 56 dp, botones principales 56 dp de alto).
 
-## 6. Iconografía
-- Material Symbols **Rounded** (Apache 2.0, ya incluidos en `material-icons-extended`): navegación, acciones,
-  categorías (gota, tirita, carita, matraz, luna…), modos y ajustes. Contorno en pestañas no seleccionadas, relleno en la seleccionada.
-- Cada categoría tiene un distintivo: círculo de color de la paleta + icono vectorial (`Icons.kt`). Las categorías
-  creadas por la persona muestran su emoji.
-- Los emojis quedan solo dentro de las opciones (pueden ser propias y elegir cualquier emoji), siempre con su nombre debajo.
-- El flujo de la regla usa una escala dibujada: punto (manchado) y 1–4 gotas.
+## 6. Iconografía (0.3.0: sin emojis)
+- **Navegación y acciones**: Material Symbols **Rounded** (Apache 2.0, `material-icons-extended`). Contorno en pestañas no
+  seleccionadas, relleno en la seleccionada.
+- **Todo lo que se registra** (20 categorías, 115 opciones preconfiguradas y 22 generales para lo propio): iconos propios de MIA.
+  Ver decisión 0002 y la lámina `analisis-local/mia/v3/lamina-iconos.png`.
+  - Rejilla 24 × 24, zona útil 2–22; trazo 1,75 con extremos y uniones redondeadas; rellenos solo para acentos.
+  - Un solo color (se tiñe con el tema: claro/oscuro); los matices se hacen con opacidad (0,35–0,5), nunca con colores fijos.
+  - Legibles a 24–32 dp: como mucho un objeto principal y un acento (p. ej. el rayo de «dolor» en la esquina superior derecha).
+  - Motivos comunes: **rayo** = dolor o molestia (regla, cabeza, espalda, articular, orinar, pecho, sexo); **caras** = ánimo;
+    **estómago** = digestión; **tira/test** con ventana = tests; **barra diagonal** = «sin» (sin flujo, sin relaciones, sin protección).
+  - Escalas graduadas: flujo (manchado = puntos → gota ligera/moderada con relleno parcial → abundante llena → muy abundante con gotas),
+    energía (batería de 1 a 5 barras), deseo (corazón con relleno pequeño, mediano y lleno).
+  - Temas íntimos con símbolos sobrios y no explícitos (gotas, texturas, corazones, escudo, silueta).
+- Fuente: `design/iconos/svg/*.svg` (con `<title>` en español); `design/iconos/iconos.py` genera `ui/icons/MiaIconData.kt`
+  y la lámina; orden de galería en `design/iconos/orden.txt`. `IconRefs` decide el icono: elección guardada (`mia:<id>`),
+  clave del catálogo, emoji antiguo traducido o genérico por tipo.
+- Distintivo de categoría: círculo con el color de la paleta (`Category.tint`) + icono propio. Burbuja de opción: icono en
+  `onSurfaceVariant` sin marcar; marcada, relleno y color de su categoría.
+- Crear/editar: galería por grupos (Generales y cada categoría), 48 dp por icono, con nombre para TalkBack.
 
 ## 7. Movimiento
 - Registro: entra deslizándose desde abajo (hoja a pantalla completa) y sale hacia abajo.
@@ -166,13 +178,18 @@ Subpantallas: **Mi ciclo y modo** (modos como filas con icono y explicación, du
 ventana fértil); **Bloqueo y privacidad**; **Copia de seguridad**; **Recordatorios** (grupos Regla / Otros / Mis recordatorios,
 horas como chips con reloj); **Categorías** (lista plegable con interruptor de visibilidad y edición de opciones).
 
-### Bienvenida (6 pasos, una pregunta por pantalla)
+### Bienvenida (0.3.0: preguntas, permisos y guía; «Omitir tutorial» siempre visible)
 0. Hola, soy MIA (anillo de muestra + tres ventajas: en tu móvil, sin cuenta ni internet, personalizable).
 1. ¿Para qué quieres usar MIA? (modo).
 2. ¿Cuándo empezó tu última regla? (calendario integrado).
 3. ¿Cuántos días suele durar tu regla? (− 5 días +).
 4. ¿Y tu ciclo completo? (− 28 días +).
-5. ¿Te avisamos? (permisos de notificaciones y alarmas exactas) + aviso de estimación.
+5. Notificaciones (solo Android 13+ y si faltan): para qué sirven, qué pasa sin ellas, «Permitir» / «Ahora no».
+6. Alarmas exactas (solo Android 12+ y si faltan): abre el ajuste del sistema y al volver muestra «Permitido».
+   Ambas recuerdan que MIA no tiene permiso de internet.
+7–10. Guía (ilustraciones propias): Hoy y el anillo (+ aviso de estimación), registrar con +, calendario, avisos y personalizar.
+«Omitir tutorial» (arriba a la derecha) guarda lo contestado (lo no visto queda «sin indicar»), no pide permisos y abre Hoy.
+La guía se puede volver a ver en Ajustes → Guía de uso. Al actualizar con la app ya configurada no se muestra.
 Barra inferior **siempre visible**: Atrás · No lo sé (en las preguntas opcionales) · Siguiente/Listo. Progreso arriba («2 de 5»).
 
 ### Bloqueo

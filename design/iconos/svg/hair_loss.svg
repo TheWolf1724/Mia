@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <title>Caída de pelo</title>
+  <rect x="3.5" y="3.5" width="17" height="5" rx="1.6"/>
+  <line x1="5.8" y1="8.5" x2="5.8" y2="11.4"/>
+  <line x1="8.3" y1="8.5" x2="8.3" y2="11.4"/>
+  <line x1="10.8" y1="8.5" x2="10.8" y2="11.4"/>
+  <line x1="13.3" y1="8.5" x2="13.3" y2="11.4"/>
+  <line x1="15.8" y1="8.5" x2="15.8" y2="11.4"/>
+  <line x1="18.3" y1="8.5" x2="18.3" y2="11.4"/>
+  <path d="M9 14.5 C12 14.5 12 17.5 15 17.5 C17 17.5 18 16.5 19 15.5"/>
+  <path d="M5 19.5 C7 18.5 8 21 11 20" opacity="0.55"/>
+</svg>

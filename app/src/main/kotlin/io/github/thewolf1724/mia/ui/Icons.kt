@@ -1,17 +1,8 @@
 package io.github.thewolf1724.mia.ui
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
-import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.Text
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -19,45 +10,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.thewolf1724.mia.core.Category
 import io.github.thewolf1724.mia.core.Keys
-import io.github.thewolf1724.mia.core.Kind
+import io.github.thewolf1724.mia.core.Option
+import io.github.thewolf1724.mia.ui.icons.IconRefs
+import io.github.thewolf1724.mia.ui.icons.MiaIcons
 import io.github.thewolf1724.mia.engine.Mode
 
 /*
- * Iconografía: Material Symbols «Rounded» (Apache 2.0, incluidos en material-icons-extended) para toda la
- * navegación, acciones y categorías. Los emojis se quedan solo dentro de las opciones, porque la persona
- * usuaria puede crear las suyas con el emoji que quiera.
+ * Iconografía: Material Symbols «Rounded» (Apache 2.0) para navegación y acciones; iconos propios de MIA
+ * (design/iconos/, ui/icons/) para todo lo que se registra: categorías y opciones, preconfiguradas o creadas.
+ * No se muestran emojis en ningún sitio.
  */
 
-/** Icono vectorial de cada categoría preconfigurada; las propias usan uno según su tipo. */
-val Category.icon: ImageVector
-    get() = when (key) {
-        Keys.FLOW -> Icons.Rounded.WaterDrop
-        "period_products" -> Icons.Rounded.Inventory2
-        Keys.SYMPTOMS -> Icons.Rounded.Healing
-        Keys.MOOD -> Icons.Rounded.SentimentSatisfied
-        "discharge" -> Icons.Rounded.Opacity
-        "sex" -> Icons.Rounded.Favorite
-        "digestion" -> Icons.Rounded.Restaurant
-        Keys.LH_TEST -> Icons.Rounded.Science
-        "pregnancy_test" -> Icons.Rounded.PregnantWoman
-        "activity" -> Icons.AutoMirrored.Rounded.DirectionsRun
-        "medication" -> Icons.Rounded.Medication
-        "sleep" -> Icons.Rounded.Bedtime
-        "sleep_hours" -> Icons.Rounded.Hotel
-        "energy" -> Icons.Rounded.Bolt
-        "skin" -> Icons.Rounded.Face
-        "other" -> Icons.Rounded.PushPin
-        Keys.WATER -> Icons.Rounded.LocalDrink
-        Keys.WEIGHT -> Icons.Rounded.MonitorWeight
-        Keys.TEMPERATURE -> Icons.Rounded.Thermostat
-        Keys.NOTES -> Icons.Rounded.EditNote
-        else -> when (kind) {
-            Kind.CHIPS -> Icons.Rounded.Sell
-            Kind.NUMBER -> Icons.Rounded.Numbers
-            Kind.COUNTER -> Icons.Rounded.AddCircleOutline
-            Kind.TEXT -> Icons.AutoMirrored.Rounded.Notes
-        }
-    }
+/** Icono propio de la categoría (por clave, por la elección de la persona o genérico según su tipo). */
+val Category.icon: ImageVector get() = MiaIcons.vector(IconRefs.forCategory(this))
+
+/** Icono propio de la opción. */
+val Option.icon: ImageVector get() = MiaIcons.vector(IconRefs.forOption(this))
 
 val Mode.icon: ImageVector
     get() = when (this) {
@@ -94,13 +62,10 @@ fun Category.tint(): Pair<Color, Color> {
     }
 }
 
-/** Distintivo de categoría: icono vectorial en las preconfiguradas; en las propias, el emoji elegido. */
+/** Distintivo de categoría: círculo de color de la paleta con su icono propio. */
 @Composable
 fun CategoryBadge(category: Category, dimmed: Boolean = false) {
     val (container, content) = if (dimmed) MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurfaceVariant
     else category.tint()
-    if (category.key.isNotEmpty() || category.emoji.isBlank()) IconBadge(category.icon, container, content)
-    else androidx.compose.foundation.layout.Box(
-        androidx.compose.ui.Modifier.size(40.dp).clip(CircleShape).background(container), androidx.compose.ui.Alignment.Center,
-    ) { Text(category.emoji, fontSize = 20.sp, maxLines = 1) }
+    IconBadge(category.icon, container, content)
 }

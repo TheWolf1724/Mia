@@ -106,26 +106,47 @@ fun PermissionCards() {
     }
 }
 
-private const val STEPS = 6
+/** Pantallas de la bienvenida. Las de permisos solo aparecen si aplican a esta versión de Android. */
+private enum class Step { WELCOME, MODE, LAST, DURATION, CYCLE, NOTIFICATIONS, ALARMS, GUIDE_TODAY, GUIDE_LOG, GUIDE_CALENDAR, GUIDE_CUSTOM }
 
-/** Bienvenida por pasos: una pregunta por pantalla, progreso arriba y botones siempre visibles abajo. */
+private val GUIDE = listOf(Step.GUIDE_TODAY, Step.GUIDE_LOG, Step.GUIDE_CALENDAR, Step.GUIDE_CUSTOM)
+
+/**
+ * Bienvenida por pasos: preguntas (una por pantalla), un permiso por pantalla explicando para qué sirve y una guía
+ * breve. «Omitir tutorial» está siempre visible: guarda lo ya contestado, no pide permisos y deja la app lista.
+ */
 @Composable
 fun Onboarding() {
     val context = LocalContext.current
-    var step by rememberSaveable { mutableIntStateOf(0) }
+    val (notifications, askNotifications) = rememberNotificationPermission()
+    val (exact, askExact) = rememberExactAlarms()
+    // Se decide una vez: si un permiso no existe en esta versión de Android o ya está concedido, no se pregunta.
+    val steps = remember {
+        Step.entries.filter {
+            when (it) {
+                Step.NOTIFICATIONS -> Build.VERSION.SDK_INT >= 33 && !notifications
+                Step.ALARMS -> Build.VERSION.SDK_INT >= 31 && !exact
+                else -> true
+            }
+        }
+    }
+    var index by rememberSaveable { mutableIntStateOf(0) }
+    var reached by rememberSaveable { mutableIntStateOf(0) }
     var mode by rememberSaveable { mutableStateOf(Mode.CYCLE) }
     var lastStart by rememberSaveable { mutableStateOf<Long?>(null) }
     var duration by rememberSaveable { mutableStateOf<Int?>(5) }
     var cycle by rememberSaveable { mutableStateOf<Int?>(28) }
-    val (notifications, askNotifications) = rememberNotificationPermission()
-    val (exact, askExact) = rememberExactAlarms()
-    BackHandler(step > 0) { step-- }
+    val step = steps[index]
+    BackHandler(index > 0) { index-- }
+    fun go(to: Int) { index = to.coerceIn(steps.indices); reached = maxOf(reached, index) }
+    fun seen(s: Step) = steps.indexOf(s) <= reached
 
+    /** Guarda lo contestado; lo que no se llegó a ver queda «sin indicar» (MIA lo aprenderá de los registros). */
     fun finish() {
         val start = lastStart?.let(LocalDate::ofEpochDay)
-        val length = duration
+        val length = duration.takeIf { seen(Step.DURATION) }
         val chosenMode = mode
-        val typicalCycle = cycle
+        val typicalCycle = cycle.takeIf { seen(Step.CYCLE) }
         context.write {
             if (start != null) {
                 val today = LocalDate.now()
@@ -137,11 +158,15 @@ fun Onboarding() {
     }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        if (step > 0) Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            LinearProgressIndicator({ step / (STEPS - 1f) }, Modifier.weight(1f).height(6.dp), strokeCap = StrokeCap.Round,
-                gapSize = 0.dp, drawStopIndicator = {})
-            Text("$step de ${STEPS - 1}", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (index > 0) {
+                LinearProgressIndicator({ index / (steps.size - 1f) }, Modifier.weight(1f).height(6.dp), strokeCap = StrokeCap.Round,
+                    gapSize = 0.dp, drawStopIndicator = {})
+                Text("$index de ${steps.size - 1}", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else Spacer(Modifier.weight(1f))
+            if (index < steps.size - 1) TextButton(::finish, Modifier.heightIn(min = 48.dp)) { Text("Omitir tutorial") }
+            else Spacer(Modifier.height(48.dp))
         }
         AnimatedContent(step, Modifier.weight(1f), label = "paso", transitionSpec = {
             val dir = if (targetState > initialState) 1 else -1
@@ -152,52 +177,92 @@ fun Onboarding() {
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 when (current) {
-                    0 -> Welcome()
-                    1 -> {
+                    Step.WELCOME -> Welcome()
+                    Step.MODE -> {
                         Question("¿Para qué quieres usar MIA?", "Puedes cambiarlo cuando quieras en Ajustes.")
                         Group { ModePicker(mode) { mode = it } }
                     }
-                    2 -> {
+                    Step.LAST -> {
                         Question("¿Cuándo empezó tu última regla?", "Si no lo recuerdas, no pasa nada: puedes marcarla después en el calendario.")
                         LastPeriod(lastStart) { lastStart = it }
                     }
-                    3 -> {
+                    Step.DURATION -> {
                         Question("¿Cuántos días suele durar tu regla?", "Una aproximación vale. MIA irá aprendiendo de lo que registres.")
                         BigStepper(duration, 1..14, 5, "días") { duration = it }
                     }
-                    4 -> {
+                    Step.CYCLE -> {
                         Question("¿Y tu ciclo completo?", "Desde el primer día de una regla hasta el día antes de la siguiente. Lo habitual es entre 21 y 35 días.")
                         BigStepper(cycle, 15..90, 28, "días") { cycle = it }
                     }
-                    else -> {
-                        Question("¿Te avisamos?", "Para recordarte cuándo se acerca la regla o cuándo toca apuntar el día.")
-                        Group {
-                            PermissionRow(Icons.Rounded.Notifications, "Notificaciones", notifications, "Permitir", askNotifications)
-                            RowDivider()
-                            PermissionRow(Icons.Rounded.AlarmOn, "Avisos a su hora", exact, "Permitir", askExact)
-                        }
-                        Disclaimer(FERTILE_WARNING)
-                    }
+                    Step.NOTIFICATIONS -> PermissionPage(
+                        Icons.Rounded.Notifications, "¿Te avisamos?", notifications,
+                        "MIA te avisa unos días antes de la fecha estimada de la regla y, si quieres, te recuerda apuntar el día.",
+                        "Si no lo permites, MIA funciona igual pero no podrá avisarte. Puedes activarlo después en Ajustes → Recordatorios.",
+                    )
+                    Step.ALARMS -> PermissionPage(
+                        Icons.Rounded.AlarmOn, "Avisos a su hora", exact,
+                        "Android puede retrasar los avisos para ahorrar batería. Con «alarmas y recordatorios» llegan a la hora que elijas. " +
+                            "Se abrirá un ajuste del sistema: activa MIA y vuelve.",
+                        "Si no lo permites, los avisos llegarán igualmente, pero quizá con algo de retraso.",
+                    )
+                    Step.GUIDE_TODAY, Step.GUIDE_LOG, Step.GUIDE_CALENDAR, Step.GUIDE_CUSTOM -> GuidePage(GUIDE.indexOf(current))
                 }
             }
         }
         Surface(color = MaterialTheme.colorScheme.surface) {
             Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (step > 0) TextButton({ step-- }, Modifier.heightIn(min = 48.dp)) { Text("Atrás") }
+                if (index > 0) TextButton({ go(index - 1) }, Modifier.heightIn(min = 48.dp)) { Text("Atrás") }
                 Spacer(Modifier.weight(1f))
-                if (step in 2..4) TextButton({
-                    when (step) { 2 -> lastStart = null; 3 -> duration = null; 4 -> cycle = null }
-                    step++
+                val permission = when (step) {
+                    Step.NOTIFICATIONS -> if (notifications) null else askNotifications
+                    Step.ALARMS -> if (exact) null else askExact
+                    else -> null
+                }
+                if (step in listOf(Step.LAST, Step.DURATION, Step.CYCLE)) TextButton({
+                    when (step) { Step.LAST -> lastStart = null; Step.DURATION -> duration = null; else -> cycle = null }
+                    go(index + 1)
                 }, Modifier.heightIn(min = 48.dp)) { Text("No lo sé") }
+                if (permission != null) TextButton({ go(index + 1) }, Modifier.heightIn(min = 48.dp)) { Text("Ahora no") }
                 Spacer(Modifier.width(8.dp))
                 Button(
-                    { if (step < STEPS - 1) step++ else finish() },
+                    { if (permission != null) permission() else if (index < steps.size - 1) go(index + 1) else finish() },
                     Modifier.heightIn(min = 56.dp).widthIn(min = 140.dp),
-                    enabled = step != 2 || lastStart != null,
+                    enabled = step != Step.LAST || lastStart != null,
                 ) {
-                    Text(when (step) { 0 -> "Empezar"; STEPS - 1 -> "Listo"; else -> "Siguiente" }, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        when {
+                            permission != null -> "Permitir"
+                            index == 0 -> "Empezar"
+                            index == steps.size - 1 -> "Listo"
+                            else -> "Siguiente"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                 }
             }
+        }
+    }
+}
+
+/** Un permiso por pantalla: para qué sirve, qué pasa si no se concede y estado actual. */
+@Composable
+private fun PermissionPage(
+    icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, granted: Boolean, why: String, without: String,
+) {
+    Spacer(Modifier.height(16.dp))
+    IconBadge(icon, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, 88.dp)
+    Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
+    Text(why, style = MaterialTheme.typography.bodyLarge)
+    Text(without, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (granted) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.tertiary)
+        Text("Permitido", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.titleMedium)
+    }
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.tertiaryContainer) {
+        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.CloudOff, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+            Text("MIA no pide permiso de internet: tus datos no salen del móvil.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
         }
     }
 }
@@ -264,18 +329,5 @@ private fun BigStepper(value: Int?, range: IntRange, start: Int, unit: String, o
             onMinus = { onChange(((value ?: start) - 1).coerceIn(range)) },
             onPlus = { onChange(if (value == null) start else (value + 1).coerceIn(range)) },
         )
-    }
-}
-
-@Composable
-private fun PermissionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, granted: Boolean, action: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        IconBadge(icon, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        if (granted) Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.tertiary)
-            Text(" Listo", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.labelLarge)
-        } else FilledTonalButton(onClick) { Text(action) }
     }
 }
