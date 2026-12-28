@@ -7,3 +7,4 @@
 - Segura, optimizada y funcional; cumplimiento de las normas aplicables.
 - El usuario irá añadiendo detalles.
 - Por ahora todo se hace en local (git local); GitHub y la autoactualización se activan más adelante.
+- Muestra la ventana fértil como estimación, con aviso claro de que MIA no es infalible (decidido 28 dic).

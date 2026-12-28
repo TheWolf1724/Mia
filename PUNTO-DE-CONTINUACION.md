@@ -6,3 +6,6 @@ Pendiente de la persona usuaria:
 2. Ventana fértil: ¿se muestra como estimación con aviso?
 3. Aprobar Kotlin + Compose (docs/decisiones/0001-stack.md).
 4. Resto de decisiones: bloqueo, notificaciones, modo discreto, actualizaciones, copias, clave de firma, minSdk 26 (docs/normativa/seguridad-y-normativa.md).
+
+## Estado 28 dic, 20:35
+Flo instalada en el emulador: `~/Android/Sdk/emulator/emulator -avd mia-flo` (con límites, ver historial). Esperando a que la persona usuaria acepte las condiciones. Observación en docs/analisis/observacion-flo.md.
