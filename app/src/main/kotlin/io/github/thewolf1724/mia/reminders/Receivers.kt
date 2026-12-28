@@ -1,0 +1,57 @@
+package io.github.thewolf1724.mia.reminders
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import io.github.thewolf1724.mia.MiaApp
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+class AlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = Reminders.async(this) {
+        val now = LocalDateTime.now()
+        val s = Reminders.snapshot(context)
+        val alerts = if (intent.action == Reminders.ACTION_LATER) {
+            Reminders.cancelLater(context)
+            listOfNotNull(s.periodPending(now.toLocalDate()))
+        } else {
+            val slot = intent.getStringExtra(Reminders.EXTRA_SLOT)?.let(LocalDateTime::parse) ?: now
+            Reminders.markHandled(context, now)
+            alertsBetween(s, slot, now)
+        }
+        // SEC-AUTH-05: con el bloqueo de MIA activado, los avisos siempre son discretos.
+        val discreet = s.settings.discreetNotifications || s.settings.lockEnabled
+        alerts.forEach { Notifications.show(context, it, discreet) }
+        Reminders.update(context)
+    }
+}
+
+class ActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = Reminders.async(this) {
+        val repo = (context.applicationContext as MiaApp).repository
+        val today = LocalDate.now()
+        when (intent.action) {
+            YES -> repo.setPeriodDay(today, true)
+            NOT_YET -> repo.updateSettings { it.copy(periodSnoozedUntil = today) }
+            LATER -> Reminders.remindLater(context, LocalDateTime.now().plusHours(2))
+            SILENCE -> {
+                val until = (Reminders.snapshot(context).expectedPeriod ?: today).plusDays(MAX_LATE_DAYS)
+                repo.updateSettings { it.copy(periodSnoozedUntil = maxOf(until, today)) }
+            }
+        }
+        if (intent.action != LATER) Reminders.cancelLater(context)
+        Notifications.cancelPeriod(context)
+        Reminders.update(context)
+    }
+
+    internal companion object {
+        const val YES = "io.github.thewolf1724.mia.YES"
+        const val NOT_YET = "io.github.thewolf1724.mia.NOT_YET"
+        const val LATER = "io.github.thewolf1724.mia.REMIND_LATER"
+        const val SILENCE = "io.github.thewolf1724.mia.SILENCE"
+    }
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = Reminders.async(this) { Reminders.update(context) }
+}

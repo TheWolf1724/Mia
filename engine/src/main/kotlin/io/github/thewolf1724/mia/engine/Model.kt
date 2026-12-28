@@ -1,0 +1,133 @@
+package io.github.thewolf1724.mia.engine
+
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import kotlin.math.abs
+import kotlin.math.ln
+
+internal const val ALGO_VERSION = "0.1.0"
+
+/** Calidad de un ciclo cerrado (diseño §2 y §5). */
+internal enum class Quality(val q: Double) {
+    VALID(1.0), ATYPICAL(0.3), MISSED(0.0),
+    /** Pausa muy larga (> 120 días: embarazo, lactancia, amenorrea): no se usa ni se pregunta. */
+    EXCLUDED(0.0),
+}
+
+internal data class Labeling(
+    val labels: List<Quality>,
+    /** Índice del ciclo en el que se detectó un cambio de patrón (o -1). */
+    val patternChangeAt: Int,
+    /** Vida media efectiva tras el etiquetado. */
+    val halfLife: Double,
+    /** Para ciclos MISSED: k más probable (2 o 3). */
+    val missedK: Map<Int, Int>,
+)
+
+internal object LengthModel {
+    val PI_K = doubleArrayOf(0.90, 0.08, 0.02)
+
+    fun prior(mu0: Double = 29.0, kappa0: Double = 0.6, alpha0: Double = 3.0, beta0: Double = 12.5) =
+        Nig(mu0, kappa0, alpha0, beta0)
+
+    /** Ajusta el posterior con los ciclos etiquetados (pesos por recencia × calidad). */
+    fun fit(lengths: List<Int>, labels: List<Quality>, prior: Nig, halfLife: Double): Nig {
+        val n = lengths.size
+        val xs = ArrayList<Double>(n); val ws = ArrayList<Double>(n)
+        for (i in 0 until n) {
+            val q = labels[i].q
+            if (q <= 0) continue
+            xs += lengths[i].toDouble()
+            ws += recencyWeight(n - 1 - i, halfLife) * q
+        }
+        return posterior(prior, xs, ws)
+    }
+
+    /** Mezcla k ∈ {1,2,3} ciclos (§5.1). Devuelve (k más probable, probabilidad posterior). */
+    fun missedCheck(lObs: Int, post: Nig): Pair<Int, Double> {
+        val logs = (1..3).map { k -> post.sumPredictive(k).logPdf(lObs.toDouble()) + ln(PI_K[k - 1]) }
+        val p = Num.softmax(logs)
+        val k = p.indices.maxBy { p[it] } + 1
+        return k to p[k - 1]
+    }
+
+    /** Etiquetado secuencial (sin mirar el futuro): olvidos, atípicos y cambio de patrón (§5). */
+    fun label(lengths: List<Int>, prior: Nig, baseHalfLife: Double): Labeling {
+        val labels = ArrayList<Quality>(lengths.size)
+        val missedK = HashMap<Int, Int>()
+        var change = -1
+        fun hAt(i: Int) = if (change >= 0 && i - change < 6) baseHalfLife / 2 else baseHalfLife
+        for (j in lengths.indices) {
+            val l = lengths[j]
+            val validIdx = labels.indices.filter { labels[it] == Quality.VALID }
+            val post = fit(lengths.subList(0, j), labels, prior, hAt(j))
+            if (l > 120) { labels += Quality.EXCLUDED; continue }
+            // 1) ¿olvido de registro?
+            val missed = if (validIdx.size >= 3) {
+                val (k, p) = missedCheck(l, post)
+                if (k >= 2 && p >= 0.8) k else 0
+            } else if (l > 50) {
+                maxOf(2, Math.round(l / prior.mu).toInt()).coerceAtMost(3)
+            } else 0
+            if (missed > 0) { labels += Quality.MISSED; missedK[j] = missed; continue }
+            // 2) ¿atípico? (puntuación robusta sobre los últimos ≤12 válidos)
+            var atypical = l < 15 || l > 90
+            if (!atypical && validIdx.size >= 4) {
+                val recent = validIdx.takeLast(12).map { lengths[it].toDouble() }.sorted()
+                val med = median(recent)
+                val mad = maxOf(1.0, median(recent.map { abs(it - med) }.sorted()))
+                atypical = abs(l - med) / (1.4826 * mad) > 3.5
+            }
+            labels += if (atypical) Quality.ATYPICAL else Quality.VALID
+            // 3) cambio de patrón: ≥3 atípicos (no extremos) entre los últimos 6 ciclos no olvidados
+            if (atypical) {
+                val lastSix = labels.indices.filter { labels[it].q > 0 }.takeLast(6)
+                val atyp = lastSix.filter { labels[it] == Quality.ATYPICAL && lengths[it] in 15..90 }
+                if (atyp.size >= 3) {
+                    atyp.forEach { labels[it] = Quality.VALID }
+                    change = j
+                }
+            }
+        }
+        return Labeling(labels, change, hAt(lengths.size - 1), missedK)
+    }
+
+    private fun median(sorted: List<Double>): Double {
+        val n = sorted.size
+        return if (n % 2 == 1) sorted[n / 2] else (sorted[n / 2 - 1] + sorted[n / 2]) / 2
+    }
+}
+
+internal enum class OvulationSource { CALENDAR, TEMPERATURE, LH, LH_TEMPERATURE }
+
+internal object Ovulation {
+    /** Regla «3 sobre 6»: índice del primer día alto o null (§7.2). */
+    fun threeOverSix(temps: List<Double?>): Int? {
+        for (i in 6 until temps.size - 2) {
+            val previous = temps.subList(i - 6, i).filterNotNull()
+            if (previous.size < 5) continue
+            val ceiling = previous.max()
+            val a = temps[i]; val b = temps[i + 1]; val c = temps[i + 2]
+            if (a != null && b != null && c != null && a > ceiling && b > ceiling && c >= ceiling + 0.2 - 1e-9) return i
+        }
+        return null
+    }
+
+    /** Ovulación confirmada entre [from, toExclusive) por temperatura y/o LH (§7.4). */
+    fun detect(
+        from: LocalDate, toExclusive: LocalDate,
+        temps: Map<LocalDate, Double>, lh: Set<LocalDate>,
+    ): Pair<LocalDate, OvulationSource>? {
+        val n = ChronoUnit.DAYS.between(from, toExclusive).toInt()
+        if (n <= 0) return null
+        val series = (0 until n).map { temps[from.plusDays(it.toLong())] }
+        val tb = threeOverSix(series)?.let { from.plusDays(it - 1L) }
+        val lhDay = lh.filter { !it.isBefore(from) && it.isBefore(toExclusive) }.minOrNull()?.plusDays(1)
+        return when {
+            tb != null && lhDay != null && abs(ChronoUnit.DAYS.between(tb, lhDay)) <= 1 -> lhDay to OvulationSource.LH_TEMPERATURE
+            tb != null -> tb to OvulationSource.TEMPERATURE
+            lhDay != null && lhDay.isBefore(toExclusive) -> lhDay to OvulationSource.LH
+            else -> null
+        }
+    }
+}

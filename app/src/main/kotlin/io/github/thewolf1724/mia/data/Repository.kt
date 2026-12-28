@@ -1,0 +1,288 @@
+package io.github.thewolf1724.mia.data
+
+import android.content.Context
+import androidx.room.Room
+import androidx.room.withTransaction
+import io.github.thewolf1724.mia.core.Category
+import io.github.thewolf1724.mia.core.CustomReminder
+import io.github.thewolf1724.mia.core.Entry
+import io.github.thewolf1724.mia.core.Keys
+import io.github.thewolf1724.mia.core.Kind
+import io.github.thewolf1724.mia.core.MiaRepository
+import io.github.thewolf1724.mia.core.Option
+import io.github.thewolf1724.mia.core.Settings
+import io.github.thewolf1724.mia.engine.Period
+import io.github.thewolf1724.mia.security.BackupCrypto
+import io.github.thewolf1724.mia.security.DbKey
+import io.github.thewolf1724.mia.security.KeyLoss
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import java.time.LocalDate
+
+/** Punto de entrada del módulo de datos. */
+fun createRepository(context: Context): MiaRepository = RoomMiaRepository(context.applicationContext)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class RoomMiaRepository(private val app: Context) : MiaRepository {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lock = Mutex()
+    private val ready = CompletableDeferred<Unit>()
+    /** null mientras se abre o se borra todo; los flujos se pausan y se reanudan con la base nueva. */
+    private val dbState = MutableStateFlow<MiaDatabase?>(null)
+
+    init {
+        // La apertura (Keystore + SQLCipher) nunca bloquea el hilo principal.
+        scope.launch {
+            try {
+                lock.withLock { dbState.value = open() }
+                ready.complete(Unit)
+            } catch (e: Throwable) {
+                ready.completeExceptionally(e)
+            }
+        }
+    }
+
+    private suspend fun open(): MiaDatabase {
+        System.loadLibrary("sqlcipher")
+        val raw = DbKey.obtain(app)
+        val passphrase = DbKey.sqlcipherPassphrase(raw)
+        raw.fill(0)
+        val db = Room.databaseBuilder(app, MiaDatabase::class.java, DbKey.DB_NAME)
+            .openHelperFactory(SupportOpenHelperFactory(passphrase))
+            .build()
+        seed(db)
+        return db
+    }
+
+    /** Añade lo preconfigurado que falte (por clave); no toca lo renombrado, ocultado ni lo creado por la persona. */
+    private suspend fun seed(db: MiaDatabase) = db.withTransaction {
+        val dao = db.dao()
+        val byKey = dao.categories().filter { it.key.isNotEmpty() }.associateBy { it.key }
+        val optionKeys = dao.options().filter { it.key.isNotEmpty() }.groupBy({ it.categoryId }, { it.key })
+        Catalog.categories.forEachIndexed { index, sc ->
+            val catId = byKey[sc.key]?.id ?: dao.putCategory(
+                CategoryRow(0, sc.name, sc.emoji, sc.kind.name, sc.unit, builtin = true, hidden = false, position = index, key = sc.key),
+            )
+            val have = optionKeys[catId].orEmpty().toSet()
+            val missing = sc.options.filter { it.key !in have }
+                .map { OptionRow(0, catId, it.name, it.emoji, builtin = true, hidden = false, key = it.key) }
+            if (missing.isNotEmpty()) dao.putOptions(missing)
+        }
+    }
+
+    override suspend fun awaitOpen() = ready.await()
+
+    /** Ejecuta escrituras en exclusiva, fuera del hilo principal y con la base ya abierta. */
+    private suspend fun <T> withDb(block: suspend (MiaDatabase) -> T): T = withContext(Dispatchers.IO) {
+        ready.await()
+        lock.withLock { block(dbState.value ?: throw IllegalStateException("Base de datos no disponible")) }
+    }
+
+    private fun <T> live(query: (MiaDao) -> Flow<T>): Flow<T> =
+        dbState.flatMapLatest { db -> if (db == null) emptyFlow() else query(db.dao()) }
+
+    // ---- Lectura ----
+
+    override val settings: Flow<Settings> =
+        live { it.settingsFlow() }.map { rows -> SettingsCodec.decode(rows.associate { it.key to it.value }) }.distinctUntilChanged()
+
+    override val periodDays: Flow<Set<LocalDate>> =
+        live { it.periodDaysFlow() }.map { days -> days.mapTo(LinkedHashSet()) { LocalDate.ofEpochDay(it) } as Set<LocalDate> }
+            .distinctUntilChanged()
+
+    override val periods: Flow<List<Period>> = periodDays.map { derivePeriods(it) }.distinctUntilChanged()
+
+    override val categories: Flow<List<Category>> = live { it.categoriesFlow() }.map { rows -> rows.map { it.toModel() } }
+
+    override val options: Flow<List<Option>> = live { it.optionsFlow() }.map { rows -> rows.map { it.toModel() } }
+
+    override val customReminders: Flow<List<CustomReminder>> = live { it.remindersFlow() }.map { rows -> rows.map { it.toModel() } }
+
+    override fun entries(from: LocalDate, to: LocalDate): Flow<List<Entry>> =
+        live { it.entriesFlow(from.toEpochDay(), to.toEpochDay()) }.map { rows -> rows.map { it.toModel() } }
+
+    // ---- Escritura ----
+
+    override suspend fun updateSettings(change: (Settings) -> Settings): Unit = withDb { db ->
+        db.withTransaction {
+            val dao = db.dao()
+            val current = SettingsCodec.decode(dao.settings().associate { it.key to it.value })
+            val next = SettingsCodec.encode(change(current))
+            dao.clearSettings()
+            dao.putSettings(next.map { SettingRow(it.key, it.value) })
+        }
+    }
+
+    override suspend fun setPeriodDay(date: LocalDate, isPeriod: Boolean): Unit = withDb { db ->
+        checkDate(date)
+        if (isPeriod) db.dao().addPeriodDays(listOf(PeriodDayRow(date.toEpochDay())))
+        else db.dao().removePeriodDay(date.toEpochDay())
+    }
+
+    override suspend fun saveEntry(entry: Entry): Unit = withDb { db ->
+        checkDate(entry.date)
+        val dao = db.dao()
+        val category = requireNotNull(dao.category(entry.categoryId)) { "Categoría inexistente" }
+        val option = entry.optionId?.let { id -> dao.option(id).also { require(it?.categoryId == entry.categoryId) { "Opción inexistente" } } }
+        require(entry.value == null || (entry.value.isFinite() && kotlin.math.abs(entry.value) <= 1_000_000)) { "Valor inválido" }
+        require(entry.text == null || entry.text.length <= BackupCodec.MAX_TEXT) { "Texto demasiado largo" }
+        db.withTransaction {
+            dao.putEntry(entry.toRow())
+            // Registrar un flujo de regla (no el manchado) marca el día como regla: una sola fuente para el motor.
+            if (category.key == Keys.FLOW && option?.key in Catalog.PERIOD_FLOW_KEYS)
+                dao.addPeriodDays(listOf(PeriodDayRow(entry.date.toEpochDay())))
+        }
+    }
+
+    override suspend fun removeEntry(date: LocalDate, categoryId: Long, optionId: Long?): Unit = withDb { db ->
+        db.dao().deleteEntry(date.toEpochDay(), categoryId, optionId ?: 0L)
+    }
+
+    override suspend fun saveCategory(category: Category): Long = withDb { db ->
+        val name = category.name.trim()
+        require(name.isNotEmpty() && name.length <= BackupCodec.MAX_NAME) { "Nombre inválido" }
+        require(category.emoji.length <= 32 && category.unit.length <= 32) { "Datos inválidos" }
+        val dao = db.dao()
+        if (category.id == 0L) {
+            val position = if (category.position > 0) category.position else dao.maxPosition() + 1
+            dao.putCategory(CategoryRow(0, name, category.emoji, category.kind.name, category.unit.trim(),
+                builtin = false, hidden = category.hidden, position = position, key = ""))
+        } else {
+            val old = requireNotNull(dao.category(category.id)) { "Categoría inexistente" }
+            // Tipo, clave y origen no cambian: protegen los registros existentes y la lógica que usa las claves.
+            dao.putCategory(old.copy(name = name, emoji = category.emoji, unit = category.unit.trim(),
+                hidden = category.hidden, position = category.position))
+            old.id
+        }
+    }
+
+    override suspend fun saveOption(option: Option): Long = withDb { db ->
+        val name = option.name.trim()
+        require(name.isNotEmpty() && name.length <= BackupCodec.MAX_NAME && option.emoji.length <= 32) { "Nombre inválido" }
+        val dao = db.dao()
+        if (option.id == 0L) {
+            val cat = requireNotNull(dao.category(option.categoryId)) { "Categoría inexistente" }
+            require(cat.kind == Kind.CHIPS.name) { "Esta categoría no admite opciones" }
+            dao.putOption(OptionRow(0, cat.id, name, option.emoji, builtin = false, hidden = option.hidden, key = ""))
+        } else {
+            val old = requireNotNull(dao.option(option.id)) { "Opción inexistente" }
+            dao.putOption(old.copy(name = name, emoji = option.emoji, hidden = option.hidden))
+            old.id
+        }
+    }
+
+    override suspend fun deleteCategory(id: Long): Unit = withDb { db ->
+        val dao = db.dao()
+        val row = dao.category(id) ?: return@withDb
+        if (row.builtin) dao.putCategory(row.copy(hidden = true))
+        else db.withTransaction {
+            dao.deleteEntriesOfCategory(id); dao.deleteOptionsOf(id); dao.deleteCategory(id)
+        }
+    }
+
+    override suspend fun deleteOption(id: Long): Unit = withDb { db ->
+        val dao = db.dao()
+        val row = dao.option(id) ?: return@withDb
+        if (row.builtin) dao.putOption(row.copy(hidden = true))
+        else db.withTransaction { dao.deleteEntriesOfOption(id); dao.deleteOption(id) }
+    }
+
+    override suspend fun saveReminder(reminder: CustomReminder): Long = withDb { db ->
+        require(reminder.hour in 0..23 && reminder.minute in 0..59) { "Hora inválida" }
+        require(reminder.title.length <= BackupCodec.MAX_NAME) { "Título demasiado largo" }
+        val row = reminder.toRow()
+        val id = db.dao().putReminder(row)
+        if (reminder.id == 0L) id else reminder.id
+    }
+
+    override suspend fun deleteReminder(id: Long): Unit = withDb { db -> db.dao().deleteReminder(id) }
+
+    // ---- Copias y borrado ----
+
+    override suspend fun exportBackup(passphrase: CharArray): ByteArray {
+        require(BackupCrypto.isAcceptablePassphrase(passphrase)) {
+            "La frase de paso debe tener al menos ${BackupCrypto.MIN_PASSPHRASE_CHARS} caracteres o ${BackupCrypto.MIN_PASSPHRASE_WORDS} palabras"
+        }
+        val plain = withDb { db ->
+            db.withTransaction {
+                val dao = db.dao()
+                BackupCodec.encode(BackupData(
+                    settings = dao.settings().associate { it.key to it.value },
+                    categories = dao.categories().map { it.toModel() },
+                    options = dao.options().map { it.toModel() },
+                    entries = dao.allEntries().map { it.toModel() },
+                    periodDays = dao.periodDays().mapTo(LinkedHashSet()) { LocalDate.ofEpochDay(it) },
+                    reminders = dao.reminders().map { it.toModel() },
+                ))
+            }
+        }
+        return try {
+            withContext(Dispatchers.Default) { BackupCrypto.encrypt(plain, passphrase) }
+        } finally { plain.fill(0) }
+    }
+
+    override suspend fun importBackup(data: ByteArray, passphrase: CharArray) {
+        // Descifrado y validación completos ANTES de tocar la base: un archivo malo no cambia nada.
+        val backup = withContext(Dispatchers.Default) {
+            val plain = BackupCrypto.decrypt(data, passphrase)
+            try { BackupCodec.decode(plain) } finally { plain.fill(0) }
+        }
+        withDb { db ->
+            db.withTransaction {
+                val dao = db.dao()
+                dao.clearEntries(); dao.clearOptions(); dao.clearCategories()
+                dao.clearPeriodDays(); dao.clearReminders(); dao.clearSettings()
+                dao.putSettings(SettingsCodec.encode(SettingsCodec.decode(backup.settings)).map { SettingRow(it.key, it.value) })
+                dao.putCategories(backup.categories.map { it.toRow() })
+                backup.options.chunked(500).forEach { dao.putOptions(it.map { o -> o.toRow() }) }
+                backup.entries.chunked(500).forEach { dao.putEntries(it.map { e -> e.toRow() }) }
+                backup.periodDays.chunked(500).forEach { dao.addPeriodDays(it.map { d -> PeriodDayRow(d.toEpochDay()) }) }
+                dao.putReminders(backup.reminders.map { it.toRow() })
+            }
+            seed(db) // copias de versiones anteriores: completar el catálogo
+        }
+        KeyLoss.dismiss(app) // restaurada la copia, los restos ilegibles ya no sirven
+    }
+
+    override suspend fun wipeAll(): Unit = withContext(Dispatchers.IO) {
+        ready.await()
+        lock.withLock {
+            dbState.value?.close()
+            dbState.value = null
+            app.deleteDatabase(DbKey.DB_NAME)
+            DbKey.dbFiles(app).forEach { it.delete() }
+            DbKey.destroy(app) // borrado criptográfico (SEC-STO-08)
+            KeyLoss.dismiss(app)
+            dbState.value = open() // base nueva y vacía, con el catálogo preconfigurado
+        }
+    }
+
+    private fun checkDate(d: LocalDate) =
+        require(d in BackupCodec.MIN_DATE..BackupCodec.MAX_DATE) { "Fecha fuera de rango" }
+}
+
+// ---- Conversión fila <-> modelo ----
+
+private fun CategoryRow.toModel() = Category(id, name, emoji, Kind.entries.firstOrNull { it.name == kind } ?: Kind.CHIPS,
+    unit, builtin, hidden, position, key)
+private fun Category.toRow() = CategoryRow(id, name, emoji, kind.name, unit, builtin, hidden, position, key)
+private fun OptionRow.toModel() = Option(id, categoryId, name, emoji, builtin, hidden, key)
+private fun Option.toRow() = OptionRow(id, categoryId, name, emoji, builtin, hidden, key)
+private fun EntryRow.toModel() = Entry(LocalDate.ofEpochDay(date), categoryId, optionId.takeIf { it != 0L }, intensity, value, text)
+private fun Entry.toRow() = EntryRow(date.toEpochDay(), categoryId, optionId ?: 0L, intensity.coerceIn(0, 3), value, text)
+private fun ReminderRow.toModel() = CustomReminder(id, title, hour, minute, decodeDays(days), enabled)
+private fun CustomReminder.toRow() = ReminderRow(id, title.trim(), hour, minute, encodeDays(daysOfWeek), enabled)

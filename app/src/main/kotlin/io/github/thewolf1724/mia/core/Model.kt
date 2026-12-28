@@ -51,6 +51,8 @@ object Keys {
 }
 
 interface MiaRepository {
+    /** Espera a que la base cifrada esté abierta; relanza el error si no se pudo abrir (p. ej. Keystore averiado). */
+    suspend fun awaitOpen()
     val settings: Flow<Settings>
     /** Periodos derivados de los días marcados como regla, ordenados por inicio. */
     val periods: Flow<List<Period>>

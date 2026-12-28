@@ -1,0 +1,79 @@
+package io.github.thewolf1724.mia.data
+
+import io.github.thewolf1724.mia.core.Settings
+import io.github.thewolf1724.mia.engine.Mode
+import io.github.thewolf1724.mia.engine.Period
+import java.time.LocalDate
+
+/* Lógica pura (sin Android), cubierta por tests JVM. */
+
+/** Hueco máximo de días sin marcar que no parte un periodo (1 día suelto sin marcar se considera olvido). */
+const val MAX_GAP_INSIDE_PERIOD = 1
+
+/** Agrupa los días marcados como regla en periodos ordenados por inicio. */
+fun derivePeriods(days: Collection<LocalDate>): List<Period> {
+    if (days.isEmpty()) return emptyList()
+    val sorted = days.toSortedSet().toList()
+    val out = ArrayList<Period>()
+    var start = sorted[0]
+    var end = sorted[0]
+    for (d in sorted.drop(1)) {
+        if (d.toEpochDay() - end.toEpochDay() <= MAX_GAP_INSIDE_PERIOD + 1) end = d
+        else { out += Period(start, end); start = d; end = d }
+    }
+    out += Period(start, end)
+    return out
+}
+
+/** Ajustes <-> pares clave/valor. Las claves desconocidas se ignoran y los valores inválidos caen al valor por defecto. */
+object SettingsCodec {
+    fun encode(s: Settings): Map<String, String> = buildMap {
+        put("onboardingDone", s.onboardingDone.toString())
+        put("mode", s.mode.name)
+        s.typicalCycle?.let { put("typicalCycle", it.toString()) }
+        s.typicalPeriod?.let { put("typicalPeriod", it.toString()) }
+        s.lutealLength?.let { put("lutealLength", it.toString()) }
+        s.birthYear?.let { put("birthYear", it.toString()) }
+        put("showFertile", s.showFertile.toString())
+        put("lockEnabled", s.lockEnabled.toString())
+        put("discreetNotifications", s.discreetNotifications.toString())
+        put("periodReminders", s.periodReminders.toString())
+        put("periodEarlyDays", s.periodEarlyDays.toString())
+        put("periodReminderTimes", s.periodReminderTimes.joinToString(","))
+        put("dailyReminder", s.dailyReminder.toString())
+        put("dailyReminderTime", s.dailyReminderTime.toString())
+        put("fertileReminder", s.fertileReminder.toString())
+        s.periodSnoozedUntil?.let { put("periodSnoozedUntil", it.toString()) }
+    }
+
+    fun decode(m: Map<String, String>): Settings {
+        val d = Settings()
+        fun bool(k: String, def: Boolean) = m[k]?.toBooleanStrictOrNull() ?: def
+        fun int(k: String, range: IntRange) = m[k]?.toIntOrNull()?.takeIf { it in range }
+        return Settings(
+            onboardingDone = bool("onboardingDone", d.onboardingDone),
+            mode = m["mode"]?.let { v -> Mode.entries.firstOrNull { it.name == v } } ?: d.mode,
+            typicalCycle = int("typicalCycle", 15..120),
+            typicalPeriod = int("typicalPeriod", 1..20),
+            lutealLength = int("lutealLength", 5..25),
+            birthYear = int("birthYear", 1900..2100),
+            showFertile = bool("showFertile", d.showFertile),
+            lockEnabled = bool("lockEnabled", d.lockEnabled),
+            discreetNotifications = bool("discreetNotifications", d.discreetNotifications),
+            periodReminders = bool("periodReminders", d.periodReminders),
+            periodEarlyDays = int("periodEarlyDays", 0..14) ?: d.periodEarlyDays,
+            periodReminderTimes = m["periodReminderTimes"]?.let { v ->
+                if (v.isBlank()) emptyList()
+                else v.split(",").mapNotNull { it.trim().toIntOrNull()?.takeIf { t -> t in 0 until 1440 } }.distinct().sorted().take(12)
+            } ?: d.periodReminderTimes,
+            dailyReminder = bool("dailyReminder", d.dailyReminder),
+            dailyReminderTime = int("dailyReminderTime", 0 until 1440) ?: d.dailyReminderTime,
+            fertileReminder = bool("fertileReminder", d.fertileReminder),
+            periodSnoozedUntil = m["periodSnoozedUntil"]?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+        )
+    }
+}
+
+/** Días de la semana de un recordatorio (1 = lunes … 7 = domingo) <-> texto "1,2,3". */
+fun encodeDays(days: Set<Int>): String = days.filter { it in 1..7 }.sorted().joinToString(",")
+fun decodeDays(s: String): Set<Int> = s.split(",").mapNotNull { it.trim().toIntOrNull()?.takeIf { d -> d in 1..7 } }.toSet()
