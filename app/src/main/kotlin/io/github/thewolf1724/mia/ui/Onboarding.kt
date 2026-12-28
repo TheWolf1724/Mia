@@ -9,7 +9,21 @@ import android.provider.Settings
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.StrokeCap
+import io.github.thewolf1724.mia.engine.Mode
+import java.time.Instant
+import java.time.ZoneOffset
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -81,64 +95,187 @@ fun rememberExactAlarms(): Pair<Boolean, () -> Unit> {
 fun PermissionCards() {
     val (granted, ask) = rememberNotificationPermission()
     val (exact, askExact) = rememberExactAlarms()
-    if (!granted) Section("🔔 Las notificaciones están desactivadas") {
-        Text("Sin permiso no podrás recibir avisos.")
+    if (!granted) Section("Las notificaciones están desactivadas", Icons.Rounded.NotificationsOff, MaterialTheme.colorScheme.secondaryContainer) {
+        Text("Sin permiso no podrás recibir avisos.", color = MaterialTheme.colorScheme.onSecondaryContainer)
         Button(ask) { Text("Permitir notificaciones") }
     }
-    if (!exact) Section("⏰ Avisos puntuales") {
-        Text("Android puede retrasar los avisos. Permite las alarmas exactas para que lleguen a su hora.")
+    if (!exact) Section("Avisos puntuales", Icons.Rounded.AlarmOn, MaterialTheme.colorScheme.secondaryContainer) {
+        Text("Android puede retrasar los avisos. Permite las alarmas exactas para que lleguen a su hora.",
+            color = MaterialTheme.colorScheme.onSecondaryContainer)
         OutlinedButton(askExact) { Text("Permitir alarmas exactas") }
     }
 }
 
+private const val STEPS = 6
+
+/** Bienvenida por pasos: una pregunta por pantalla, progreso arriba y botones siempre visibles abajo. */
 @Composable
 fun Onboarding() {
     val context = LocalContext.current
+    var step by rememberSaveable { mutableIntStateOf(0) }
+    var mode by rememberSaveable { mutableStateOf(Mode.CYCLE) }
     var lastStart by rememberSaveable { mutableStateOf<Long?>(null) }
-    var duration by rememberSaveable { mutableStateOf<Int?>(null) }
-    var picking by rememberSaveable { mutableStateOf(false) }
+    var duration by rememberSaveable { mutableStateOf<Int?>(5) }
+    var cycle by rememberSaveable { mutableStateOf<Int?>(28) }
     val (notifications, askNotifications) = rememberNotificationPermission()
     val (exact, askExact) = rememberExactAlarms()
+    BackHandler(step > 0) { step-- }
 
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text("🌙 Hola, soy MIA", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
-        Section("🔒 Todo se queda en tu móvil") {
-            Text("Sin cuenta, sin anuncios y sin conexión a internet. Nadie más recibe tus datos.")
-        }
-        Section("¿Cuándo empezó tu última regla?") {
-            Text("Opcional. Ayuda a hacer la primera estimación.")
-            OutlinedButton({ picking = true }, Modifier.fillMaxWidth()) {
-                Text(lastStart?.let { LocalDate.ofEpochDay(it).long() } ?: "Elegir fecha")
+    fun finish() {
+        val start = lastStart?.let(LocalDate::ofEpochDay)
+        val length = duration
+        val chosenMode = mode
+        val typicalCycle = cycle
+        context.write {
+            if (start != null) {
+                val today = LocalDate.now()
+                (0 until (length ?: 5)).map { start.plusDays(it.toLong()) }
+                    .filter { !it.isAfter(today) }.forEach { setPeriodDay(it, true) }
             }
-            if (lastStart != null) TextButton({ lastStart = null }) { Text("No lo recuerdo") }
-            OptionalStepper("¿Cuánto suele durar?", duration, 1..14, 5, "días", "No lo sé") { duration = it }
+            updateSettings { it.copy(onboardingDone = true, mode = chosenMode, typicalPeriod = length, typicalCycle = typicalCycle) }
         }
-        Section("🔔 Recordatorios") {
-            Text("Para avisarte cuando se acerque la regla o toque registrar.")
-            if (notifications) Text("✅ Notificaciones permitidas")
-            else OutlinedButton(askNotifications, Modifier.fillMaxWidth()) { Text("Permitir notificaciones") }
-            if (exact) Text("✅ Avisos a su hora")
-            else OutlinedButton(askExact, Modifier.fillMaxWidth()) { Text("Permitir alarmas exactas") }
-        }
-        Text(FERTILE_WARNING, style = MaterialTheme.typography.bodySmall)
-        Button(
-            onClick = {
-                val start = lastStart?.let(LocalDate::ofEpochDay)
-                val length = duration
-                context.write {
-                    if (start != null) {
-                        val today = LocalDate.now()
-                        (0 until (length ?: 5)).map { start.plusDays(it.toLong()) }
-                            .filter { !it.isAfter(today) }.forEach { setPeriodDay(it, true) }
-                    }
-                    updateSettings { it.copy(onboardingDone = true, typicalPeriod = length) }
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("Empezar") }
     }
-    if (picking) DateDialog(lastStart?.let(LocalDate::ofEpochDay) ?: LocalDate.now(), { picking = false }) { lastStart = it.toEpochDay() }
+
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        if (step > 0) Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            LinearProgressIndicator({ step / (STEPS - 1f) }, Modifier.weight(1f).height(6.dp), strokeCap = StrokeCap.Round,
+                gapSize = 0.dp, drawStopIndicator = {})
+            Text("$step de ${STEPS - 1}", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        AnimatedContent(step, Modifier.weight(1f), label = "paso", transitionSpec = {
+            val dir = if (targetState > initialState) 1 else -1
+            (slideInHorizontally { it * dir / 4 } + fadeIn()) togetherWith (slideOutHorizontally { -it * dir / 4 } + fadeOut())
+        }) { current ->
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Gutter, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                when (current) {
+                    0 -> Welcome()
+                    1 -> {
+                        Question("¿Para qué quieres usar MIA?", "Puedes cambiarlo cuando quieras en Ajustes.")
+                        Group { ModePicker(mode) { mode = it } }
+                    }
+                    2 -> {
+                        Question("¿Cuándo empezó tu última regla?", "Si no lo recuerdas, no pasa nada: puedes marcarla después en el calendario.")
+                        LastPeriod(lastStart) { lastStart = it }
+                    }
+                    3 -> {
+                        Question("¿Cuántos días suele durar tu regla?", "Una aproximación vale. MIA irá aprendiendo de lo que registres.")
+                        BigStepper(duration, 1..14, 5, "días") { duration = it }
+                    }
+                    4 -> {
+                        Question("¿Y tu ciclo completo?", "Desde el primer día de una regla hasta el día antes de la siguiente. Lo habitual es entre 21 y 35 días.")
+                        BigStepper(cycle, 15..90, 28, "días") { cycle = it }
+                    }
+                    else -> {
+                        Question("¿Te avisamos?", "Para recordarte cuándo se acerca la regla o cuándo toca apuntar el día.")
+                        Group {
+                            PermissionRow(Icons.Rounded.Notifications, "Notificaciones", notifications, "Permitir", askNotifications)
+                            RowDivider()
+                            PermissionRow(Icons.Rounded.AlarmOn, "Avisos a su hora", exact, "Permitir", askExact)
+                        }
+                        Disclaimer(FERTILE_WARNING)
+                    }
+                }
+            }
+        }
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (step > 0) TextButton({ step-- }, Modifier.heightIn(min = 48.dp)) { Text("Atrás") }
+                Spacer(Modifier.weight(1f))
+                if (step in 2..4) TextButton({
+                    when (step) { 2 -> lastStart = null; 3 -> duration = null; 4 -> cycle = null }
+                    step++
+                }, Modifier.heightIn(min = 48.dp)) { Text("No lo sé") }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    { if (step < STEPS - 1) step++ else finish() },
+                    Modifier.heightIn(min = 56.dp).widthIn(min = 140.dp),
+                    enabled = step != 2 || lastStart != null,
+                ) {
+                    Text(when (step) { 0 -> "Empezar"; STEPS - 1 -> "Listo"; else -> "Siguiente" }, style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Welcome() {
+    Spacer(Modifier.height(24.dp))
+    Box(Modifier.fillMaxWidth(), Alignment.Center) {
+        CycleRing(DEMO_RING, Modifier.width(200.dp)) {
+            Icon(Icons.Rounded.Favorite, null, Modifier.size(44.dp), MaterialTheme.colorScheme.primary)
+        }
+    }
+    Text("Hola, soy MIA", style = MaterialTheme.typography.displaySmall, modifier = Modifier.semantics { heading() })
+    Text("Tu asistente para entender tu ciclo, a tu ritmo.", style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    listOf(
+        Icons.Rounded.PhoneAndroid to "Todo se queda en tu móvil",
+        Icons.Rounded.CloudOff to "Sin cuenta, sin anuncios y sin internet",
+        Icons.Rounded.Tune to "Registra lo que te importe y crea lo tuyo",
+    ).forEach { (icon, text) ->
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            IconBadge(icon, MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
+            Text(text, style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+}
+
+@Composable
+private fun Question(title: String, hint: String) {
+    Column(Modifier.padding(top = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
+        Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LastPeriod(value: Long?, onPick: (Long?) -> Unit) {
+    val today = LocalDate.now()
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = value?.let { LocalDate.ofEpochDay(it).utcMillis() },
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= today.utcMillis()
+            override fun isSelectableYear(year: Int) = year <= today.year
+        },
+    )
+    LaunchedEffect(state.selectedDateMillis) {
+        onPick(state.selectedDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toEpochDay() })
+    }
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        DatePicker(state, title = null, headline = null, showModeToggle = false,
+            colors = DatePickerDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow))
+    }
+    value?.let { Text("Elegido: ${LocalDate.ofEpochDay(it).long()}", style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary) }
+}
+
+@Composable
+private fun BigStepper(value: Int?, range: IntRange, start: Int, unit: String, onChange: (Int?) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Stepper(
+            value?.let { "$it $unit" } ?: "No lo sé", "Duración", big = true,
+            canMinus = value == null || value > range.first, canPlus = value == null || value < range.last,
+            onMinus = { onChange(((value ?: start) - 1).coerceIn(range)) },
+            onPlus = { onChange(if (value == null) start else (value + 1).coerceIn(range)) },
+        )
+    }
+}
+
+@Composable
+private fun PermissionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, granted: Boolean, action: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        IconBadge(icon, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        if (granted) Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.tertiary)
+            Text(" Listo", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.labelLarge)
+        } else FilledTonalButton(onClick) { Text(action) }
+    }
 }

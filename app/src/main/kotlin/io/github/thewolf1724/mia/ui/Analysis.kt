@@ -5,7 +5,19 @@ import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,78 +76,211 @@ fun AnalysisScreen(today: LocalDate) {
     }
 
     Page("Análisis") {
-        Section("Resumen") {
-            if (lengths.isEmpty()) Text("Con dos reglas registradas empezarás a ver tus ciclos.")
-            forecast?.averageCycle?.let { Text("Ciclo medio: ${it.clean()} días") }
-            forecast?.averagePeriod?.let { Text("Regla media: ${it.clean()} días") }
-            forecast?.variability?.let { Text("Variabilidad: ±${it.clean()} días") }
-            if (lengths.isNotEmpty()) Text("Ciclo más corto: ${lengths.min()} · más largo: ${lengths.max()} días")
-        }
-        if (lengths.isNotEmpty()) Section("Duración de los últimos ciclos") {
-            BarChart(lengths.takeLast(12))
-        }
-        if (rows.isNotEmpty()) Section("Historial") {
-            rows.asReversed().take(24).forEach {
-                Text("${it.start.full()} · regla ${days(it.periodDays.toLong())} · " + (it.length?.let { l -> "ciclo $l días" } ?: "ciclo en curso"))
+        StatTiles(forecast, rows.size, lengths)
+        if (lengths.isNotEmpty()) Section("Duración de tus ciclos", Icons.Rounded.BarChart) {
+            CycleBars(rows.filter { it.length != null }.takeLast(8), forecast?.averageCycle)
+        } else Section(container = MaterialTheme.colorScheme.secondaryContainer) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Rounded.AutoGraph, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                Text("Con dos reglas registradas empezarás a ver tus ciclos aquí.", color = MaterialTheme.colorScheme.onSecondaryContainer)
             }
         }
-        Section("Temperatura basal (90 días)") { LineChart(series(Keys.TEMPERATURE, today.minusDays(90)), "grados") }
-        Section("Peso (último año)") { LineChart(series(Keys.WEIGHT, today.minusYears(1)), "kg") }
-        Section("Lo más frecuente en cada fase") {
-            if (byPhase.isEmpty()) Text("Registra síntomas o ánimo para ver patrones.")
-            Phase.entries.forEach { phase ->
-                byPhase[phase]?.let { top ->
-                    Text(phase.label, style = MaterialTheme.typography.labelLarge)
-                    Text(top.joinToString(" · ") { "${it.first} (${it.second})" })
-                }
+        if (rows.isNotEmpty()) Section("Historial", Icons.Rounded.History) { History(rows.asReversed().take(12)) }
+        PhaseCards(byPhase)
+        Section("Temperatura basal", Icons.Rounded.Thermostat) {
+            Text("Últimos 90 días", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LineChart(series(Keys.TEMPERATURE, today.minusDays(90)), "°C")
+        }
+        Section("Peso", Icons.Rounded.MonitorWeight) {
+            Text("Último año", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LineChart(series(Keys.WEIGHT, today.minusYears(1)), "kg")
+        }
+        Section("Informe para tu médico", Icons.Rounded.Description) {
+            Text("Un archivo de texto con tus ciclos y síntomas. Se guarda sin cifrar donde tú elijas.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                SwitchRow("Incluir mis notas", withNotes) { withNotes = it }
+            }
+            BigButton("Guardar informe", icon = Icons.Rounded.SaveAlt) {
+                Session.launchPicker(context) { save.launch("informe-$today.txt") }
             }
         }
-        Section("Informe para tu médico") {
-            Text("Un archivo de texto con tus ciclos y síntomas. Se guarda sin cifrar donde tú elijas.")
-            SwitchRow("Incluir mis notas", withNotes) { withNotes = it }
-            Button({ Session.launchPicker(context) { save.launch("informe-$today.txt") } }) { Text("Guardar informe") }
-        }
+        Disclaimer("MIA es una ayuda, no un producto sanitario: no diagnostica ni sirve como anticonceptivo.")
     }
 }
 
 @Composable
-private fun BarChart(values: List<Int>) {
-    val color = MaterialTheme.colorScheme.primary
-    val max = values.max().coerceAtLeast(1)
-    Canvas(Modifier.fillMaxWidth().height(120.dp).semantics { contentDescription = "Duración de ciclos en días: ${values.joinToString()}" }) {
-        val slot = size.width / values.size.coerceAtLeast(6)
-        values.forEachIndexed { i, v ->
-            val h = size.height * v / max
-            drawRect(color, Offset(i * slot + slot * 0.15f, size.height - h), Size(slot * 0.7f, h))
+private fun StatTiles(f: Forecast?, cycles: Int, lengths: List<Int>) {
+    val tiles = listOf(
+        Triple("Ciclo medio", f?.averageCycle?.let { "${it.clean()}" }, "días"),
+        Triple("Regla media", f?.averagePeriod?.let { "${it.clean()}" }, "días"),
+        Triple("Variabilidad", f?.variability?.let { "±${it.clean()}" }, "días"),
+        Triple("Más corto / largo", lengths.takeIf { it.isNotEmpty() }?.let { "${it.min()}–${it.max()}" }, "días · $cycles ${if (cycles == 1) "regla" else "reglas"}"),
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        tiles.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEach { (label, value, unit) ->
+                    Surface(Modifier.weight(1f).fillMaxHeight(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Column(Modifier.padding(16.dp).semantics(mergeDescendants = true) {}) {
+                            Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(value ?: "—", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(unit, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
         }
     }
-    Text(values.joinToString("  ·  ") + " días", style = MaterialTheme.typography.bodySmall)
+}
+
+/** Barras verticales con la duración de cada ciclo, su valor encima, el mes debajo y la media discontinua. */
+@Composable
+private fun CycleBars(rows: List<CycleRow>, average: Double?) {
+    val bar = MaterialTheme.colorScheme.primary
+    val avgColor = LocalCycleColors.current.ovulation
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val values = rows.map { it.length!! }
+    val max = (values.max().coerceAtLeast(average?.toInt() ?: 0) + 4).coerceAtLeast(1)
+    val label = "Duración de ciclos en días: " + rows.joinToString { "${it.start.tiny()}, ${it.length}" } +
+        (average?.let { ". Media ${it.clean()}" } ?: "")
+    Column(Modifier.semantics(mergeDescendants = true) { contentDescription = label }) {
+        Row(Modifier.fillMaxWidth().height(160.dp).drawBehind {
+            if (average != null) {
+                val y = size.height * (1 - (average / max).toFloat() * 0.86f)
+                drawLine(avgColor, Offset(0f, y), Offset(size.width, y), 2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx())))
+            }
+            drawLine(grid, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+        }, verticalAlignment = Alignment.Bottom) {
+            val slots = values.size.coerceAtLeast(6)
+            values.forEach { v ->
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("$v", style = MaterialTheme.typography.labelMedium)
+                    Box(Modifier.padding(top = 2.dp).fillMaxWidth(0.62f).fillMaxHeight(v.toFloat() / max * 0.86f)
+                        .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).background(bar))
+                }
+            }
+            repeat(slots - values.size) { Spacer(Modifier.weight(1f)) }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            rows.forEach {
+                Text(it.start.format(MONTH), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1)
+            }
+            repeat(values.size.coerceAtLeast(6) - values.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+    if (average != null) LegendDot(avgColor, "Media: ${average.clean()} días") {
+        Box(Modifier.width(16.dp).height(3.dp).background(avgColor))
+    }
+}
+
+private val MONTH = java.time.format.DateTimeFormatter.ofPattern("MMM", ES)
+
+/** Cada ciclo como una barra: la parte de regla en granate y el resto en la pista. */
+@Composable
+private fun History(rows: List<CycleRow>) {
+    val c = LocalCycleColors.current
+    val longest = rows.maxOf { it.length ?: it.periodDays }.coerceAtLeast(28)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        rows.forEach { r ->
+            val total = r.length ?: r.periodDays
+            Column(Modifier.semantics(mergeDescendants = true) {
+                contentDescription = "${r.start.full()}: regla ${days(r.periodDays.toLong())}, " + (r.length?.let { "ciclo de $it días" } ?: "ciclo en curso")
+            }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(r.start.full(), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                    Text(r.length?.let { "$it días" } ?: "en curso", style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth(total.toFloat() / longest).height(12.dp).clip(CircleShape).background(c.track)) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(r.periodDays.toFloat() / total).background(c.period))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PhaseCards(byPhase: Map<Phase, List<Pair<String, Int>>>) {
+    val c = LocalCycleColors.current
+    Section("Lo más frecuente en cada fase", Icons.Rounded.DonutLarge) {
+        if (byPhase.isEmpty()) Text("Registra síntomas o ánimo para ver patrones.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Phase.entries.forEach { phase ->
+            val top = byPhase[phase] ?: return@forEach
+            val color = when (phase) {
+                Phase.PERIOD -> c.period
+                Phase.FOLLICULAR -> MaterialTheme.colorScheme.secondary
+                Phase.FERTILE -> c.fertileStrong
+                Phase.LUTEAL -> MaterialTheme.colorScheme.primary
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+                    Text(phase.label, style = MaterialTheme.typography.titleSmall)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    top.forEach { (name, n) ->
+                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                            Text("$name · $n", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+        }
+        if (byPhase.isNotEmpty()) Disclaimer("Las fases salvo la regla son estimadas.")
+    }
 }
 
 @Composable
 private fun LineChart(points: List<Pair<LocalDate, Double>>, unit: String) {
     if (points.isEmpty()) {
-        Text("Sin datos todavía.")
+        Text("Sin datos todavía. Puedes apuntarlo en el registro del día.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     val color = MaterialTheme.colorScheme.primary
+    val fill = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
     val grid = MaterialTheme.colorScheme.outlineVariant
     val low = points.minOf { it.second }
     val high = points.maxOf { it.second }
     val span = ChronoUnit.DAYS.between(points.first().first, points.last().first).coerceAtLeast(1)
     val summary = "De ${points.first().first.short()} a ${points.last().first.short()}: mínimo ${low.clean()}, " +
         "máximo ${high.clean()}, último ${points.last().second.clean()} $unit"
-    Canvas(Modifier.fillMaxWidth().height(140.dp).padding(4.dp).semantics { contentDescription = summary }) {
-        fun at(p: Pair<LocalDate, Double>) = Offset(
-            if (points.size == 1) size.width / 2 else size.width * ChronoUnit.DAYS.between(points.first().first, p.first) / span,
-            if (high == low) size.height / 2 else (size.height * (1 - (p.second - low) / (high - low))).toFloat(),
-        )
-        drawLine(grid, Offset(0f, 0f), Offset(size.width, 0f))
-        drawLine(grid, Offset(0f, size.height), Offset(size.width, size.height))
-        points.zipWithNext { a, b -> drawLine(color, at(a), at(b), strokeWidth = 2.dp.toPx()) }
-        points.forEach { drawCircle(color, 3.dp.toPx(), at(it)) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(points.last().second.clean(), style = MaterialTheme.typography.headlineMedium)
+        Text(" $unit · último", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    Text(summary, style = MaterialTheme.typography.bodySmall)
+    Row(Modifier.height(140.dp)) {
+        Column(Modifier.fillMaxHeight().padding(end = 8.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Text(high.clean(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(low.clean(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Canvas(Modifier.weight(1f).fillMaxHeight().padding(vertical = 8.dp).semantics { contentDescription = summary }) {
+            fun at(p: Pair<LocalDate, Double>) = Offset(
+                if (points.size == 1) size.width / 2 else size.width * ChronoUnit.DAYS.between(points.first().first, p.first) / span,
+                if (high == low) size.height / 2 else (size.height * (1 - (p.second - low) / (high - low))).toFloat(),
+            )
+            listOf(0f, size.height / 2, size.height).forEach { y -> drawLine(grid, Offset(0f, y), Offset(size.width, y), 1.dp.toPx()) }
+            if (points.size > 1) {
+                val area = Path().apply {
+                    moveTo(at(points.first()).x, size.height)
+                    points.forEach { lineTo(at(it).x, at(it).y) }
+                    lineTo(at(points.last()).x, size.height)
+                    close()
+                }
+                drawPath(area, fill)
+            }
+            points.zipWithNext { a, b -> drawLine(color, at(a), at(b), strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round) }
+            points.forEach { drawCircle(color, 3.5.dp.toPx(), at(it)) }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(start = 32.dp)) {
+        Text(points.first().first.tiny(), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(points.last().first.tiny(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 private fun report(

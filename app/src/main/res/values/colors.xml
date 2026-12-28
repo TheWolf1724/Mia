@@ -1,1 +1,4 @@
-<resources><color name="launcher_bg">#6B4E9B</color></resources>
+<resources>
+    <color name="launcher_bg">#7A3A6A</color>
+    <color name="window_bg">#FFF8F5</color>
+</resources>

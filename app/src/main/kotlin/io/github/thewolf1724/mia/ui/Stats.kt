@@ -48,3 +48,19 @@ fun symptomsByPhase(
         .groupBy({ it.first }, { it.second })
         .mapValues { (_, list) -> list.groupingBy { it }.eachCount().toList().sortedByDescending { it.second }.take(5) }
 }
+
+/**
+ * Opciones para el registro rápido: primero las que más has marcado en [history] (sin contar la regla, que tiene
+ * su propio botón) y, si faltan, las primeras de Síntomas y Ánimo. Solo opciones y categorías visibles.
+ */
+fun quickOptions(history: List<Entry>, categories: List<Category>, options: List<Option>, limit: Int): List<Pair<Category, Option>> {
+    val visible = categories.filter { !it.hidden && it.kind == Kind.CHIPS && it.key != Keys.FLOW }.associateBy { it.id }
+    val usable = options.filter { !it.hidden && it.categoryId in visible }.associateBy { it.id }
+    val frequent = history.mapNotNull { it.optionId }.filter { it in usable }
+        .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { usable.getValue(it.key) }
+    val defaults = listOf(Keys.SYMPTOMS, Keys.MOOD).flatMap { key ->
+        val c = visible.values.firstOrNull { it.key == key } ?: return@flatMap emptyList()
+        usable.values.filter { it.categoryId == c.id }.take(5)
+    }
+    return (frequent + defaults).distinctBy { it.id }.take(limit).map { visible.getValue(it.categoryId) to it }
+}

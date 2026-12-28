@@ -13,7 +13,21 @@ import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -68,14 +82,15 @@ fun FragmentActivity.authenticate(title: String, onError: (String) -> Unit = {},
 fun FragmentActivity.canLock(): Boolean =
     BiometricManager.from(this).canAuthenticate(BIOMETRIC_WEAK or DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_SUCCESS
 
-private enum class Tab(val label: String) { TODAY("Hoy"), LOG("Registro"), CALENDAR("Calendario"), ANALYSIS("Análisis"), SETTINGS("Ajustes") }
+private enum class Tab(val label: String) { TODAY("Hoy"), CALENDAR("Calendario"), ANALYSIS("Análisis"), SETTINGS("Ajustes") }
 
 @Composable
 private fun Root(activity: FragmentActivity) {
     val repo = rememberRepo()
     val settings by repo.settings.collectAsStateWithLifecycle(null)
     var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
-    var sub by rememberSaveable { mutableStateOf("") } // "", "reminders", "categories"
+    var sub by rememberSaveable { mutableStateOf("") } // "", "reminders", "categories", "cycle", "privacy", "backup", "about"
+    var logOpen by rememberSaveable { mutableStateOf(false) }
     var logDay by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
     var today by remember { mutableStateOf(LocalDate.now()) }
     LifecycleResumeEffect(Unit) {
@@ -130,46 +145,96 @@ private fun Root(activity: FragmentActivity) {
         return
     }
 
-    fun openLog(date: LocalDate) { logDay = date.toEpochDay(); tab = Tab.LOG; sub = "" }
-    BackHandler(sub.isNotEmpty() || tab != Tab.TODAY) { if (sub.isNotEmpty()) sub = "" else tab = Tab.TODAY }
+    fun openLog(date: LocalDate) { logDay = date.toEpochDay(); logOpen = true }
+    BackHandler(sub.isNotEmpty() || logOpen || tab != Tab.TODAY) {
+        when {
+            sub.isNotEmpty() -> sub = ""
+            logOpen -> logOpen = false
+            else -> tab = Tab.TODAY
+        }
+    }
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                Tab.entries.forEach { t ->
-                    NavigationBarItem(
-                        selected = tab == t,
-                        onClick = { tab = t; sub = ""; if (t == Tab.LOG) logDay = today.toEpochDay() },
-                        icon = {
-                            Icon(
-                                when (t) {
-                                    Tab.TODAY -> Icons.Filled.Home
-                                    Tab.LOG -> Icons.Filled.EditNote
-                                    Tab.CALENDAR -> Icons.Filled.CalendarMonth
-                                    Tab.ANALYSIS -> Icons.Filled.Insights
-                                    Tab.SETTINGS -> Icons.Filled.Settings
-                                }, null,
-                            )
-                        },
-                        label = { Text(t.label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
-                    )
-                }
-            }
-        },
-    ) { padding ->
-        Box(Modifier.padding(padding).consumeWindowInsets(padding).imePadding()) {
-            when {
-                sub == "reminders" -> RemindersScreen { sub = "" }
-                sub == "categories" -> CategoriesScreen { sub = "" }
-                else -> when (tab) {
-                    Tab.TODAY -> TodayScreen(today, onLog = { openLog(today) }, onReminders = { sub = "reminders" })
-                    Tab.LOG -> LogScreen(LocalDate.ofEpochDay(logDay), today, onDate = { logDay = it.toEpochDay() }) { sub = "categories" }
-                    Tab.CALENDAR -> CalendarScreen(today, ::openLog)
-                    Tab.ANALYSIS -> AnalysisScreen(today)
-                    Tab.SETTINGS -> SettingsScreen(activity, onReminders = { sub = "reminders" }, onCategories = { sub = "categories" })
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.surface,
+            bottomBar = { BottomBar(tab, onTab = { tab = it; sub = "" }, onLog = { openLog(today) }) },
+        ) { padding ->
+            Box(Modifier.padding(padding).consumeWindowInsets(padding).statusBarsPadding()) {
+                Crossfade(tab, label = "pestaña") { t ->
+                    when (t) {
+                        Tab.TODAY -> TodayScreen(today, onLog = { openLog(today) }, onReminders = { sub = "reminders" })
+                        Tab.CALENDAR -> CalendarScreen(today, ::openLog)
+                        Tab.ANALYSIS -> AnalysisScreen(today)
+                        Tab.SETTINGS -> SettingsScreen(onOpen = { sub = it })
+                    }
                 }
             }
         }
+        // El registro se dibuja como hoja a pantalla completa en esta misma ventana (FLAG_SECURE, teclado).
+        AnimatedVisibility(
+            logOpen, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
+        ) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                Box(Modifier.statusBarsPadding().imePadding()) {
+                    LogSheet(LocalDate.ofEpochDay(logDay), today, onDate = { logDay = it.toEpochDay() },
+                        onClose = { logOpen = false }, onEdit = { sub = "categories" })
+                }
+            }
+        }
+        if (sub.isNotEmpty()) Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Box(Modifier.safeDrawingPadding()) {
+                when (sub) {
+                    "reminders" -> RemindersScreen { sub = "" }
+                    "categories" -> CategoriesScreen { sub = "" }
+                    "cycle" -> CycleSettingsScreen { sub = "" }
+                    "privacy" -> PrivacyScreen(activity) { sub = "" }
+                    "backup" -> BackupScreen { sub = "" }
+                    else -> AboutScreen { sub = "" }
+                }
+            }
+        }
+    }
+}
+
+/** Barra inferior: cuatro destinos y, en el centro, el botón grande para registrar. */
+@Composable
+private fun BottomBar(tab: Tab, onTab: (Tab) -> Unit, onLog: () -> Unit) {
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        @Composable
+        fun RowScope.item(t: Tab) {
+            val selected = tab == t
+            NavigationBarItem(
+                selected = selected,
+                onClick = { onTab(t) },
+                icon = {
+                    Icon(
+                        when (t) {
+                            Tab.TODAY -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
+                            Tab.CALENDAR -> if (selected) Icons.Rounded.CalendarMonth else Icons.Outlined.CalendarMonth
+                            Tab.ANALYSIS -> if (selected) Icons.Rounded.Insights else Icons.Outlined.Insights
+                            Tab.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
+                        }, null,
+                    )
+                },
+                label = {
+                    // La etiqueta crece con la letra del sistema, pero con tope: «Calendario» debe caber siempre.
+                    val scale = LocalDensity.current.fontScale
+                    val size = if (scale > 1f) (12f / scale).sp else 12.sp
+                    Text(t.label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium.copy(fontSize = size))
+                },
+            )
+        }
+        item(Tab.TODAY)
+        item(Tab.CALENDAR)
+        Box(Modifier.weight(1f).height(80.dp), Alignment.Center) {
+            FloatingActionButton(
+                onLog, Modifier.size(60.dp), shape = CircleShape,
+                containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
+                elevation = FloatingActionButtonDefaults.elevation(2.dp, 2.dp, 2.dp, 2.dp),
+            ) { Icon(Icons.Rounded.Add, "Registrar el día", Modifier.size(30.dp)) }
+        }
+        item(Tab.ANALYSIS)
+        item(Tab.SETTINGS)
     }
 }
 
@@ -197,26 +262,28 @@ private fun LockScreen(activity: FragmentActivity) {
         if (!asked) { asked = true; ask() }
         onPauseOrDispose {}
     }
-    Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-        Icon(Icons.Filled.Lock, null, Modifier.size(56.dp), MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(16.dp))
-        Text("MIA está bloqueada", style = MaterialTheme.typography.headlineSmall)
-        error?.let { Text(it, Modifier.padding(top = 8.dp)) }
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        IconBadge(Icons.Rounded.Lock, size = 88.dp)
         Spacer(Modifier.height(24.dp))
-        if (available) Button(::ask) { Text("Desbloquear") }
+        Text("MIA está bloqueada", style = MaterialTheme.typography.headlineMedium)
+        Text("Tus datos están protegidos.", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        error?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
+        Spacer(Modifier.height(32.dp))
+        if (available) BigButton("Desbloquear", icon = Icons.Rounded.Fingerprint, onClick = ::ask)
         else {
-            Text("El móvil ya no tiene huella ni PIN configurados.")
-            Button({ Session.unlocked = true }) { Text("Entrar") }
+            Text("El móvil ya no tiene huella ni PIN configurados.", textAlign = TextAlign.Center)
+            Spacer(Modifier.height(16.dp))
+            BigButton("Entrar") { Session.unlocked = true }
         }
     }
 }
 
 @Composable
 private fun OpenErrorScreen(activity: FragmentActivity) {
-    Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-        Icon(Icons.Filled.Lock, null, Modifier.size(56.dp), MaterialTheme.colorScheme.error)
-        Spacer(Modifier.height(16.dp))
-        Text("No se han podido abrir tus datos", style = MaterialTheme.typography.headlineSmall)
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        IconBadge(Icons.Rounded.Lock, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer, 88.dp)
+        Spacer(Modifier.height(24.dp))
+        Text("No se han podido abrir tus datos", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Text(
             "El almacén de claves del móvil no responde. No se ha borrado nada. Cierra MIA y vuelve a abrirla; " +
                 "si sigue pasando, reinicia el móvil.",

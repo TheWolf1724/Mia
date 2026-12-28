@@ -43,6 +43,11 @@ private val fullFmt = DateTimeFormatter.ofPattern("d MMM yyyy", ES)
 fun LocalDate.long(): String = format(longFmt).replaceFirstChar { it.uppercase() }
 fun LocalDate.short(): String = format(dayFmt)
 fun LocalDate.full(): String = format(fullFmt)
+private val tinyFmt = DateTimeFormatter.ofPattern("d MMM", ES)
+/** «12 ene» (sin punto final). */
+fun LocalDate.tiny(): String = format(tinyFmt).trimEnd('.')
+private val weekdayFmt = DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", ES)
+fun LocalDate.weekday(): String = format(weekdayFmt).replaceFirstChar { it.uppercase() }
 fun hhmm(minutes: Int): String = "%02d:%02d".format(minutes / 60, minutes % 60)
 fun Double.clean(): String = if (this % 1.0 == 0.0) toLong().toString() else "%.2f".format(ES, this).trimEnd('0').trimEnd(',')
 fun days(n: Long): String = if (n == 1L) "1 día" else "$n días"
@@ -105,64 +110,6 @@ fun Context.toast(text: String) = Toast.makeText(applicationContext, text, Toast
 fun rememberRepo(): MiaRepository {
     val context = LocalContext.current
     return remember { (context.applicationContext as MiaApp).repository }
-}
-
-/** Página con barra superior y contenido desplazable. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun Page(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text(title, Modifier.semantics { heading() }) },
-            navigationIcon = { if (onBack != null) IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver") } },
-            actions = actions,
-            windowInsets = WindowInsets(0),
-        )
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content,
-        )
-    }
-}
-
-@Composable
-fun Section(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (title != null) Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-            content()
-        }
-    }
-}
-
-@Composable
-fun SwitchRow(title: String, checked: Boolean, subtitle: String? = null, onChange: (Boolean) -> Unit) {
-    ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = subtitle?.let { { Text(it) } },
-        trailingContent = { Switch(checked, null) },
-        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-        modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
-    )
-}
-
-/** Número opcional con botones; null = automático. */
-@Composable
-fun OptionalStepper(title: String, value: Int?, range: IntRange, start: Int, unit: String, emptyText: String = "Automático", onChange: (Int?) -> Unit) {
-    Column {
-        Text(title)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalIconButton(
-                onClick = { onChange(((value ?: start) - 1).coerceIn(range)) },
-            ) { Icon(Icons.Filled.Remove, "Menos: $title") }
-            Text(value?.let { "$it $unit" } ?: emptyText, Modifier.padding(horizontal = 12.dp))
-            FilledTonalIconButton(
-                onClick = { onChange(if (value == null) start else (value + 1).coerceIn(range)) },
-            ) { Icon(Icons.Filled.Add, "Más: $title") }
-            if (value != null) TextButton({ onChange(null) }) { Text("Quitar") }
-        }
-    }
 }
 
 fun LocalDate.utcMillis(): Long = atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()

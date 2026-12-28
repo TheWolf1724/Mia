@@ -1,153 +1,318 @@
 package io.github.thewolf1724.mia.ui
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.thewolf1724.mia.core.Entry
-import io.github.thewolf1724.mia.core.Keys
-import io.github.thewolf1724.mia.core.Kind
-import io.github.thewolf1724.mia.core.Settings
-import io.github.thewolf1724.mia.core.Outlook
-import io.github.thewolf1724.mia.core.outlook
+import io.github.thewolf1724.mia.core.*
 import io.github.thewolf1724.mia.engine.Forecast
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TodayScreen(today: LocalDate, onLog: () -> Unit, onReminders: () -> Unit) {
-    val context = LocalContext.current
     val repo = rememberRepo()
     val outlookFlow = remember(today) { repo.outlook(today) }
     val outlook by outlookFlow.collectAsStateWithLifecycle(null)
-    val forecast = outlook?.forecast
     val settings by repo.settings.collectAsStateWithLifecycle(Settings())
     val periodDays by repo.periodDays.collectAsStateWithLifecycle(emptySet())
-    val categories by repo.categories.collectAsStateWithLifecycle(emptyList())
-    val options by repo.options.collectAsStateWithLifecycle(emptyList())
-    val entriesFlow = remember(today) { repo.entries(today, today) }
-    val entries by entriesFlow.collectAsStateWithLifecycle(emptyList())
-    var why by rememberSaveable { mutableStateOf(false) }
+    val periods by repo.periods.collectAsStateWithLifecycle(emptyList())
 
-    Page("Hoy", actions = { IconButton(onReminders) { Icon(Icons.Filled.Notifications, "Recordatorios") } }) {
-        Text(today.long(), style = MaterialTheme.typography.titleMedium)
-        val f = forecast
-        if (f == null) {
-            CircularProgressIndicator()
-        } else {
-            Hero(outlook!!, today, today in periodDays, periodDays, settings)
-            FertileCard(f, today, settings)
-            f.notices.forEach { notice ->
-                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                    Text("ℹ️ $notice", Modifier.padding(16.dp))
-                }
-            }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+        PageHeader("Hoy", subtitle = today.weekday(), actions = {
+            IconButton(onReminders) { Icon(Icons.Rounded.NotificationsNone, "Recordatorios") }
+        })
+        val o = outlook
+        if (o == null) {
+            Box(Modifier.fillMaxWidth().height(320.dp), Alignment.Center) { CircularProgressIndicator() }
+            return@Column
         }
-
-        Section("Registro rápido") {
-            val inPeriod = today in periodDays
-            FilterChip(
-                selected = inPeriod,
-                onClick = { context.write { setPeriodDay(today, !inPeriod) } },
-                label = { Text(if (inPeriod) "🩸 Hoy tengo la regla" else "🩸 Marcar regla hoy") },
-            )
-            categories.filter { !it.hidden && it.kind == Kind.CHIPS && (it.key == Keys.SYMPTOMS || it.key == Keys.MOOD) }
-                .sortedBy { it.position }.forEach { category ->
-                    Text("${category.emoji} ${category.name}", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        options.filter { it.categoryId == category.id && !it.hidden }.take(6).forEach { option ->
-                            val selected = entries.any { it.categoryId == category.id && it.optionId == option.id }
-                            FilterChip(
-                                selected = selected,
-                                onClick = {
-                                    context.write {
-                                        if (selected) removeEntry(today, category.id, option.id)
-                                        else saveEntry(Entry(today, category.id, option.id))
-                                    }
-                                },
-                                label = { Text("${option.emoji} ${option.name}") },
-                            )
-                        }
-                    }
-                }
-            Button(onLog, Modifier.fillMaxWidth()) { Text("Registrar todo lo de hoy") }
-        }
-
-        if (f != null) Section {
-            TextButton({ why = !why }) { Text(if (why) "Ocultar el cálculo" else "¿Cómo se ha calculado?") }
-            if (why) {
-                Text(f.explanation)
-                Text("Ciclos usados: ${f.cyclesUsed}")
-                f.averageCycle?.let { Text("Ciclo medio: ${it.clean()} días") }
-                f.variability?.let { Text("Variabilidad: ±${it.clean()} días") }
-                f.upcoming.firstOrNull()?.let { Text("Margen del 95 %: ${it.range95.from.short()} – ${it.range95.to.short()}") }
-            }
+        val f = o.forecast
+        val inPeriod = today in periodDays
+        val ring = ringModel(f, periods, today, settings.showFertile)
+        Column(Modifier.padding(horizontal = Gutter), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Hero(o, ring, today, inPeriod, periodDays, settings, onLog)
+            Forecasts(f, o, today, settings)
+            if (f.daysLate > 0) LateCard(settings, today)
+            QuickLog(today, onLog)
+            AboutEstimate(f)
         }
     }
 }
 
 @Composable
-private fun Hero(o: Outlook, today: LocalDate, inPeriod: Boolean, periodDays: Set<LocalDate>, settings: Settings) {
+private fun Hero(
+    o: Outlook, ring: RingModel?, today: LocalDate, inPeriod: Boolean, periodDays: Set<LocalDate>, settings: Settings, onLog: () -> Unit,
+) {
     val context = LocalContext.current
     val f = o.forecast
     val next = f.upcoming.firstOrNull()
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val until = next?.let { ChronoUnit.DAYS.between(today, it.periodStart) }
-            val title = when {
-                inPeriod -> "Día ${generateSequence(today) { it.minusDays(1) }.takeWhile { it in periodDays }.count()} de regla"
-                f.daysLate > 0 -> "Retraso de ${days(f.daysLate.toLong())}"
-                until == null -> settings.mode.label
-                until > 1 -> "Regla en ${days(until)}"
-                until == 1L -> "Regla mañana"
-                until == 0L -> "Regla prevista hoy"
-                else -> "Regla prevista"
+    val until = next?.let { ChronoUnit.DAYS.between(today, it.periodStart) }
+    // Texto central: una cifra grande y una línea que la explica.
+    val (top, big, bottom) = when {
+        inPeriod -> Triple("Regla", "Día ${generateSequence(today) { it.minusDays(1) }.takeWhile { it in periodDays }.count()}", "de regla")
+        f.daysLate > 0 -> Triple("Retraso", "${f.daysLate}", if (f.daysLate == 1) "día de retraso" else "días de retraso")
+        until == null && ring == null -> Triple("", "Hola", "marca tu regla para empezar")
+        until == null -> Triple(settings.mode.label, "Día ${f.cycleDay ?: ring?.today}", "del ciclo")
+        until > 1 -> Triple("Regla en", "$until", "días (estimación)")
+        until == 1L -> Triple("Regla", "Mañana", "estimación")
+        until == 0L -> Triple("Regla prevista", "Hoy", "estimación")
+        else -> Triple("", "—", "")
+    }
+    val ringLabel = listOf(top, big, bottom).filter { it.isNotBlank() }.joinToString(" ") +
+        (ring?.let { ". Día ${it.today} de un ciclo de unos ${it.length} días; fase: ${it.todayPhase.label}" } ?: "")
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        CycleRing(ring, Modifier.fillMaxWidth(0.8f).widthIn(max = 340.dp).clearAndSetSemantics { contentDescription = ringLabel }) {
+            Column(Modifier.fillMaxWidth(0.66f), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (top.isNotBlank()) Text(top, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center, maxLines = 2)
+                Text(
+                    big, style = if (big.length <= 3) MaterialTheme.typography.displayLarge.copy(fontSize = 64.sp, lineHeight = 68.sp)
+                    else MaterialTheme.typography.displaySmall,
+                    color = if (inPeriod) LocalCycleColors.current.period else MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center, maxLines = 1, softWrap = false,
+                )
+                if (bottom.isNotBlank()) Text(bottom, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center, maxLines = 2)
+                if (ring != null && !(until == null && !inPeriod && f.daysLate == 0)) {
+                    Spacer(Modifier.height(8.dp))
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Text("Día ${ring.today} del ciclo", Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    }
+                }
             }
-            Text(title, style = MaterialTheme.typography.displaySmall)
-            f.cycleDay?.let { Text("Día $it del ciclo", style = MaterialTheme.typography.titleMedium) }
-            if (o.daysLate > 0 && o.expectedPeriod != null) {
-                // La misma fecha que usan los recordatorios: no se mueve con el retraso.
-                Text("Fecha prevista: ${o.expectedPeriod.short()}")
-            } else if (next != null) {
-                Text("Fecha estimada: ${next.periodStart.short()}")
-                Text("Margen probable (80 %): del ${next.range80.from.short()} al ${next.range80.to.short()}")
-            } else {
-                Text("Ahora mismo no hay fecha prevista. Marca tus días de regla para que MIA pueda estimarla.")
+        }
+        if (ring != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(ring.todayPhase.color()))
+            Text(ring.todayPhase.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        // Acciones principales: la regla de hoy y el registro completo.
+        val cycle = LocalCycleColors.current
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (inPeriod) OutlinedButton(
+                { context.write { setPeriodDay(today, false) } },
+                Modifier.weight(1f).heightIn(min = 56.dp).semantics { contentDescription = "Hoy con regla. Toca para quitarla" },
+                contentPadding = PaddingValues(horizontal = 12.dp),
+            ) {
+                Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), cycle.period)
+                Spacer(Modifier.width(6.dp))
+                Text("Hoy con regla", maxLines = 2, textAlign = TextAlign.Center)
+            } else Button(
+                { context.write { setPeriodDay(today, true) } }, Modifier.weight(1f).heightIn(min = 56.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = cycle.period, contentColor = cycle.onPeriod),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+            ) {
+                Icon(Icons.Rounded.WaterDrop, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Me ha venido", maxLines = 2, textAlign = TextAlign.Center)
             }
-            if (f.daysLate > 0) {
-                Text("Un retraso puede tener muchas causas. Si te preocupa, haz un test o consulta a un profesional.")
-                val snoozed = settings.periodSnoozedUntil?.let { !it.isBefore(today) } == true
-                if (settings.periodReminders) TextButton(
-                    { context.write { updateSettings { it.copy(periodSnoozedUntil = if (snoozed) null else today.plusDays(2)) } } },
-                ) { Text(if (snoozed) "Volver a avisarme" else "No insistir en 3 días") }
+            FilledTonalButton(onLog, Modifier.weight(1f).heightIn(min = 56.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+                Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Registrar día", maxLines = 2, textAlign = TextAlign.Center)
             }
         }
     }
 }
 
+/** Dos tarjetas: próxima regla y ventana fértil, con el aviso de estimación debajo. */
 @Composable
-private fun FertileCard(f: Forecast, today: LocalDate, settings: Settings) {
-    if (!settings.showFertile) return
-    // La ventana del ciclo en curso, o la siguiente si ya pasó.
-    val window = f.currentFertile?.takeIf { !it.to.isBefore(today) }
-        ?: f.upcoming.firstNotNullOfOrNull { c -> c.fertile?.takeIf { !it.to.isBefore(today) } } ?: return
-    val ovulation = f.currentOvulation?.takeIf { it in window } ?: f.upcoming.mapNotNull { it.ovulation }.firstOrNull { it in window }
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = LocalCycleColors.current.fertile, contentColor = LocalCycleColors.current.onFertile)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("🌱 Ventana fértil (estimación)", style = MaterialTheme.typography.titleMedium)
+private fun Forecasts(f: Forecast, o: Outlook, today: LocalDate, settings: Settings) {
+    val next = f.upcoming.firstOrNull()
+    val window = if (!settings.showFertile) null else f.currentFertile?.takeIf { !it.to.isBefore(today) }
+        ?: f.upcoming.firstNotNullOfOrNull { c -> c.fertile?.takeIf { !it.to.isBefore(today) } }
+    val ovulation = window?.let { w -> f.currentOvulation?.takeIf { it in w } ?: f.upcoming.mapNotNull { it.ovulation }.firstOrNull { it in w } }
+    if (next == null && o.expectedPeriod == null && window == null) return
+    val cycle = LocalCycleColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (o.daysLate > 0 && o.expectedPeriod != null) {
+                InfoTile(Modifier.weight(1f), Icons.Rounded.WaterDrop, "Fecha prevista", o.expectedPeriod.tiny(),
+                    "sigue sin llegar", cycle.periodSoft, cycle.onPeriodSoft)
+            } else if (next != null) {
+                InfoTile(Modifier.weight(1f), Icons.Rounded.WaterDrop, "Próxima regla", next.periodStart.tiny(),
+                    "probable del ${next.range80.from.tiny()} al ${next.range80.to.tiny()}", cycle.periodSoft, cycle.onPeriodSoft)
+            }
+            if (window != null) {
+                val inside = today in window
+                InfoTile(Modifier.weight(1f), Icons.Rounded.Spa, "Ventana fértil",
+                    if (inside) "Ahora" else if (window.from.month == window.to.month) "${window.from.dayOfMonth}–${window.to.tiny()}" else "${window.from.tiny()} – ${window.to.tiny()}",
+                    (if (inside) "hasta el ${window.to.tiny()}" else "") +
+                        (ovulation?.let { (if (inside) " · " else "") + "ovulación ~${it.tiny()}" } ?: ""),
+                    cycle.fertile, cycle.onFertile)
+            }
+        }
+        if (window != null) Disclaimer(FERTILE_WARNING, Modifier.padding(horizontal = 4.dp))
+    }
+}
+
+@Composable
+private fun InfoTile(modifier: Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, value: String, detail: String,
+    container: Color, content: Color) {
+    Surface(modifier.fillMaxHeight(), shape = MaterialTheme.shapes.large, color = container, contentColor = content) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Icon(icon, null, Modifier.size(20.dp))
+            Text(label, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelLarge, maxLines = 2)
+            Text(value, style = MaterialTheme.typography.headlineSmall, maxLines = 2)
+            if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun LateCard(settings: Settings, today: LocalDate) {
+    val context = LocalContext.current
+    Section(container = MaterialTheme.colorScheme.secondaryContainer) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Rounded.Schedule, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
             Text(
-                if (today in window) "Hoy estás dentro, hasta el ${window.to.short()}."
-                else "Del ${window.from.short()} al ${window.to.short()}.",
+                "Un retraso puede tener muchas causas (estrés, viajes, cambios de rutina…). Si te preocupa, haz un test o consulta a un profesional.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
-            ovulation?.let { Text("Ovulación estimada: ${it.short()}") }
-            Text(FERTILE_WARNING, style = MaterialTheme.typography.bodySmall)
+        }
+        val snoozed = settings.periodSnoozedUntil?.let { !it.isBefore(today) } == true
+        if (settings.periodReminders) TextButton(
+            { context.write { updateSettings { it.copy(periodSnoozedUntil = if (snoozed) null else today.plusDays(2)) } } },
+        ) { Text(if (snoozed) "Volver a avisarme" else "No insistir en 3 días") }
+    }
+}
+
+/** Registro rápido: lo que más usas (o lo básico al principio) con un toque. */
+@Composable
+private fun QuickLog(today: LocalDate, onLog: () -> Unit) {
+    val context = LocalContext.current
+    val repo = rememberRepo()
+    val categories by repo.categories.collectAsStateWithLifecycle(emptyList())
+    val options by repo.options.collectAsStateWithLifecycle(emptyList())
+    val historyFlow = remember(today) { repo.entries(today.minusDays(90), today) }
+    val history by historyFlow.collectAsStateWithLifecycle(emptyList())
+    val todays = history.filter { it.date == today }
+    val quick = quickOptions(history, categories, options, 10)
+    Section {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("¿Cómo estás hoy?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                Text(
+                    if (todays.isEmpty()) "Toca para apuntarlo" else "${todays.size} ${if (todays.size == 1) "cosa registrada" else "cosas registradas"} hoy",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(onLog) {
+                Text("Todo")
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp))
+            }
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(end = 8.dp)) {
+            items(quick, key = { it.second.id }) { (category, option) ->
+                val selected = todays.any { it.categoryId == category.id && it.optionId == option.id }
+                OptionBubble(option.emoji, option.name, selected, category.tint(), width = 72.dp) {
+                    context.write {
+                        if (selected) removeEntry(today, category.id, option.id) else saveEntry(Entry(today, category.id, option.id))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Opción redonda con emoji y nombre; seleccionada se rellena y lleva una marca. */
+@Composable
+fun OptionBubble(
+    emoji: String, name: String, selected: Boolean, tint: Pair<Color, Color>, width: androidx.compose.ui.unit.Dp,
+    level: Int = 0, onClick: () -> Unit,
+) {
+    val (container, content) = tint
+    Column(
+        Modifier.width(width).clip(MaterialTheme.shapes.medium)
+            .toggleable(selected, role = Role.Checkbox) { onClick() }
+            .semantics { contentDescription = name + if (level > 0) ", intensidad $level de 3" else "" }
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(56.dp), Alignment.Center) {
+            Box(
+                Modifier.size(52.dp).clip(CircleShape)
+                    .background(if (selected) container else MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .then(if (selected) Modifier.border(2.dp, content, CircleShape) else Modifier),
+                Alignment.Center,
+            ) { Text(emoji, fontSize = 24.sp, maxLines = 1) }
+            if (selected) Box(
+                Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(content), Alignment.Center,
+            ) { Icon(Icons.Rounded.Check, null, Modifier.size(14.dp), container) }
+        }
+        if (level > 0) Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            repeat(3) { i -> Box(Modifier.size(6.dp).clip(CircleShape).background(if (i < level) content else MaterialTheme.colorScheme.outlineVariant)) }
+        }
+        Text(
+            name, Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp), style = MaterialTheme.typography.labelMedium,
+            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Plegable y discreto: avisos del motor y cómo se ha calculado. */
+@Composable
+private fun AboutEstimate(f: Forecast) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Surface(Modifier.fillMaxWidth().animateContentSize(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { open = !open }.padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(Icons.Rounded.Insights, null, tint = MaterialTheme.colorScheme.primary)
+                Text("Sobre esta estimación", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                if (f.notices.isNotEmpty()) Badge(containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer) { Text("${f.notices.size}") }
+                Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (open) "Plegar" else "Desplegar")
+            }
+            if (open) Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                f.notices.forEach { notice ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Rounded.Info, null, Modifier.size(18.dp), MaterialTheme.colorScheme.secondary)
+                        Text(notice, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                if (f.notices.isNotEmpty()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text(f.explanation, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val facts = listOfNotNull(
+                    "Ciclos usados: ${f.cyclesUsed}",
+                    f.averageCycle?.let { "Ciclo medio: ${it.clean()} días" },
+                    f.variability?.let { "Variabilidad: ±${it.clean()} días" },
+                    f.upcoming.firstOrNull()?.let { "Margen del 95 %: ${it.range95.from.short()} – ${it.range95.to.short()}" },
+                )
+                facts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            }
         }
     }
 }

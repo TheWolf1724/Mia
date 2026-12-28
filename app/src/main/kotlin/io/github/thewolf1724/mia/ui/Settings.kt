@@ -5,6 +5,10 @@ import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.Alignment
+import io.github.thewolf1724.mia.BuildConfig
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -12,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -36,41 +39,115 @@ import java.time.LocalDate
 private const val MAX_BACKUP = 50 * 1024 * 1024
 
 @Composable
-fun SettingsScreen(activity: FragmentActivity, onReminders: () -> Unit, onCategories: () -> Unit) {
+fun SettingsScreen(onOpen: (String) -> Unit) {
     val context = LocalContext.current
     val repo = rememberRepo()
     val settings by repo.settings.collectAsStateWithLifecycle(null)
     var wiping by rememberSaveable { mutableStateOf(false) }
-    fun update(change: (Settings) -> Settings) = context.write { updateSettings(change) }
+    val c = LocalCycleColors.current
 
     Page("Ajustes") {
         val s = settings ?: return@Page
-        Section {
-            Button(onReminders, Modifier.fillMaxWidth()) { Text("🔔 Recordatorios") }
-            Button(onCategories, Modifier.fillMaxWidth()) { Text("🧩 Categorías y opciones") }
-        }
-        Section("Modo") {
-            Mode.entries.forEach { mode ->
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .selectable(s.mode == mode, role = Role.RadioButton) { update { it.copy(mode = mode) } },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(s.mode == mode, null)
-                    Text(mode.label, Modifier.padding(start = 12.dp))
-                }
+        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Icon(Icons.Rounded.Shield, null)
+                Text("Tus datos solo están en este móvil. MIA no tiene permiso de internet.", style = MaterialTheme.typography.bodyMedium)
             }
         }
-        Section("Mi ciclo") {
-            Text("Si no los indicas, MIA aprende de tus registros.", style = MaterialTheme.typography.bodySmall)
-            OptionalStepper("Duración habitual del ciclo", s.typicalCycle, 15..90, 28, "días") { v -> update { it.copy(typicalCycle = v) } }
-            OptionalStepper("Duración habitual de la regla", s.typicalPeriod, 1..14, 5, "días") { v -> update { it.copy(typicalPeriod = v) } }
-            OptionalStepper("Fase lútea", s.lutealLength, 8..18, 13, "días") { v -> update { it.copy(lutealLength = v) } }
-            BirthYear(s.birthYear) { v -> update { it.copy(birthYear = v) } }
-            SwitchRow("Mostrar ventana fértil", s.showFertile, FERTILE_WARNING) { on -> update { it.copy(showFertile = on) } }
+        Group("Tu ciclo") {
+            NavRow("Mi ciclo y modo", Icons.Rounded.Autorenew, s.mode.label, c.periodSoft, c.onPeriodSoft) { onOpen("cycle") }
+            RowDivider()
+            NavRow("Recordatorios", Icons.Rounded.NotificationsNone,
+                listOfNotNull("Regla".takeIf { s.periodReminders }, "diario".takeIf { s.dailyReminder }, "fértil".takeIf { s.fertileReminder })
+                    .joinToString(", ").replaceFirstChar { it.uppercase() }.ifEmpty { "Desactivados" }) { onOpen("reminders") }
+            RowDivider()
+            NavRow("Categorías y opciones", Icons.Rounded.Tune, "Muestra, oculta o crea las tuyas",
+                MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer) { onOpen("categories") }
         }
-        Section("Privacidad") {
-            SwitchRow("Bloquear con huella o PIN", s.lockEnabled, "También impide las capturas de pantalla") { on ->
+        Group("Privacidad y datos") {
+            NavRow("Bloqueo y privacidad", Icons.Rounded.Lock, if (s.lockEnabled) "Bloqueo activado" else "Sin bloqueo",
+                MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer) { onOpen("privacy") }
+            RowDivider()
+            NavRow("Copia de seguridad", Icons.Rounded.Backup, "Exportar o importar una copia cifrada",
+                MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer) { onOpen("backup") }
+        }
+        Group("MIA") {
+            NavRow("Acerca de MIA", Icons.Rounded.Info, "Versión, avisos y licencias", c.luteal, c.onLuteal) { onOpen("about") }
+            RowDivider()
+            NavRow("Borrar todos los datos", Icons.Rounded.DeleteForever, null, MaterialTheme.colorScheme.errorContainer,
+                MaterialTheme.colorScheme.onErrorContainer, titleColor = MaterialTheme.colorScheme.error, showChevron = false) { wiping = true }
+        }
+        Disclaimer("MIA es una ayuda, no un producto sanitario: no diagnostica ni sirve como anticonceptivo.")
+    }
+    if (wiping) ConfirmDialog(
+        "¿Borrar todo?", "Se eliminarán todos tus registros, ajustes y recordatorios. No se puede deshacer.",
+        "Borrar todo", { wiping = false },
+    ) { context.write { wipeAll() } }
+}
+
+@Composable
+fun CycleSettingsScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val repo = rememberRepo()
+    val settings by repo.settings.collectAsStateWithLifecycle(null)
+    fun update(change: (Settings) -> Settings) = context.write { updateSettings(change) }
+    Page("Mi ciclo y modo", onBack) {
+        val s = settings ?: return@Page
+        Group("¿Para qué usas MIA?") { ModePicker(s.mode) { m -> update { it.copy(mode = m) } } }
+        Group("Duraciones") {
+            Text("Si no las indicas, MIA aprende de tus registros.", Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OptionalStepper("Duración habitual del ciclo", s.typicalCycle, 15..90, 28, "días") { v -> update { it.copy(typicalCycle = v) } }
+            RowDivider()
+            OptionalStepper("Duración habitual de la regla", s.typicalPeriod, 1..14, 5, "días") { v -> update { it.copy(typicalPeriod = v) } }
+            RowDivider()
+            OptionalStepper("Fase lútea", s.lutealLength, 8..18, 13, "días", subtitle = "Días entre la ovulación y la regla siguiente") { v ->
+                update { it.copy(lutealLength = v) }
+            }
+            RowDivider()
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) { BirthYear(s.birthYear) { v -> update { it.copy(birthYear = v) } } }
+        }
+        Group("Ventana fértil") {
+            SwitchRow("Mostrar ventana fértil", s.showFertile, "En Hoy, Calendario y avisos", Icons.Rounded.Spa) { on -> update { it.copy(showFertile = on) } }
+        }
+        Disclaimer(FERTILE_WARNING)
+    }
+}
+
+/** Selector de modo en filas con icono y explicación breve. */
+@Composable
+fun ModePicker(current: Mode, onPick: (Mode) -> Unit) {
+    Mode.entries.forEachIndexed { i, mode ->
+        if (i > 0) RowDivider()
+        val selected = current == mode
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).selectable(selected, role = Role.RadioButton) { onPick(mode) }
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            IconBadge(mode.icon,
+                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f)) {
+                Text(mode.label, style = MaterialTheme.typography.titleMedium)
+                Text(mode.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            RadioButton(selected, null)
+        }
+    }
+}
+
+@Composable
+fun PrivacyScreen(activity: FragmentActivity, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val repo = rememberRepo()
+    val settings by repo.settings.collectAsStateWithLifecycle(null)
+    fun update(change: (Settings) -> Settings) = context.write { updateSettings(change) }
+    Page("Bloqueo y privacidad", onBack) {
+        val s = settings ?: return@Page
+        Group {
+            SwitchRow("Bloquear con huella o PIN", s.lockEnabled, "También impide las capturas de pantalla", Icons.Rounded.Fingerprint) { on ->
                 if (!activity.canLock()) {
                     // Sin bloqueo en el móvil no se puede activar, pero sí desactivar.
                     if (on) context.toast("Configura antes una huella o un PIN en el móvil.") else update { it.copy(lockEnabled = false) }
@@ -79,21 +156,51 @@ fun SettingsScreen(activity: FragmentActivity, onReminders: () -> Unit, onCatego
                     update { it.copy(lockEnabled = on) }
                 }
             }
-            SwitchRow("Notificaciones discretas", s.discreetNotifications || s.lockEnabled, if (s.lockEnabled) "Siempre activas con el bloqueo" else null) { on -> update { it.copy(discreetNotifications = on) } }
-            Text("Tus datos solo están en este móvil. MIA no tiene permiso de internet.", style = MaterialTheme.typography.bodySmall)
-        }
-        Backup()
-        Section("Zona delicada") {
-            OutlinedButton({ wiping = true }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                Text("Borrar todos los datos")
+            RowDivider()
+            SwitchRow("Notificaciones discretas", s.discreetNotifications || s.lockEnabled,
+                if (s.lockEnabled) "Siempre activas con el bloqueo" else "No muestran datos íntimos", Icons.Rounded.VisibilityOff) { on ->
+                update { it.copy(discreetNotifications = on) }
             }
         }
-        Text("MIA es una ayuda, no un producto sanitario: no diagnostica ni sirve como anticonceptivo.", style = MaterialTheme.typography.bodySmall)
+        Section(container = MaterialTheme.colorScheme.tertiaryContainer) {
+            listOf(
+                Icons.Rounded.CloudOff to "Sin cuenta, sin anuncios y sin permiso de internet.",
+                Icons.Rounded.EnhancedEncryption to "Tus registros se guardan cifrados en este móvil.",
+                Icons.Rounded.Backup to "Las copias de seguridad van cifradas con tu frase de paso.",
+            ).forEach { (icon, text) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(icon, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                }
+            }
+        }
     }
-    if (wiping) ConfirmDialog(
-        "¿Borrar todo?", "Se eliminarán todos tus registros, ajustes y recordatorios. No se puede deshacer.",
-        "Borrar todo", { wiping = false },
-    ) { context.write { wipeAll() } }
+}
+
+@Composable
+fun BackupScreen(onBack: () -> Unit) {
+    Page("Copia de seguridad", onBack) { Backup() }
+}
+
+@Composable
+fun AboutScreen(onBack: () -> Unit) {
+    Page("Acerca de MIA", onBack) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            CycleRing(DEMO_RING, Modifier.width(120.dp))
+            Text("MIA", style = MaterialTheme.typography.headlineMedium)
+            Text("Tu asistente menstrual · versión ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Section("Importante", Icons.Rounded.Info) {
+            Text("MIA es una ayuda, no un producto sanitario: no diagnostica ni sirve como anticonceptivo.")
+            Text("Las fechas de regla, ventana fértil y ovulación son estimaciones. MIA no es infalible: no existen «días seguros».")
+            Text("Si algo te preocupa, consulta a un profesional sanitario.")
+        }
+        Section("Licencias", Icons.Rounded.Description) {
+            Text("Tipografía Nunito © The Nunito Project Authors, con licencia SIL Open Font License 1.1.", style = MaterialTheme.typography.bodyMedium)
+            Text("Iconos Material Symbols © Google, con licencia Apache 2.0.", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
 }
 
 @Composable
@@ -106,7 +213,8 @@ private fun BirthYear(value: Int?, onChange: (Int?) -> Unit) {
             val year = text.toIntOrNull()
             if (text.isEmpty()) onChange(null) else if (year != null && year in 1920..LocalDate.now().year) onChange(year)
         },
-        label = { Text("Año de nacimiento (opcional)") }, singleLine = true,
+        label = { Text("Año de nacimiento (opcional)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        supportingText = { Text("Ayuda a ajustar la estimación según la edad") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
     )
 }
@@ -122,14 +230,18 @@ private fun Backup() {
     }
     val startImport = rememberImportBackup()
 
-    Section("Copia de seguridad cifrada") {
-        Text("Guárdala donde quieras. Sin la frase de paso no se puede recuperar.")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ Session.launchPicker(context) { create.launch("mia-${LocalDate.now()}.mia") } }, enabled = !BackupState.busy) { Text("Exportar") }
-            OutlinedButton(startImport, enabled = !BackupState.busy) { Text("Importar") }
+    Section("Copia cifrada", Icons.Rounded.EnhancedEncryption) {
+        Text("Guárdala donde quieras (otra carpeta, un pendrive, tu nube). Sin la frase de paso no se puede recuperar.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        BigButton("Exportar copia", icon = Icons.Rounded.Upload, enabled = !BackupState.busy) {
+            Session.launchPicker(context) { create.launch("mia-${LocalDate.now()}.mia") }
+        }
+        OutlinedButton(startImport, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !BackupState.busy) {
+            Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Importar copia")
         }
         if (BackupState.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
+    Disclaimer("Importar una copia sustituye todos los datos actuales.")
 
     exportTo?.let { target ->
         val uri = Uri.parse(target)

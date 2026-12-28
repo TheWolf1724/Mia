@@ -1,14 +1,18 @@
 package io.github.thewolf1724.mia.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,16 +27,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.thewolf1724.mia.core.Settings
 import io.github.thewolf1724.mia.core.forecast
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
 private val monthFmt = DateTimeFormatter.ofPattern("LLLL yyyy", ES)
+private const val PAGES = 1200
+private const val HOME = 1000 // página del mes actual: se puede ir unos 83 años atrás y 16 adelante
 
 private data class Marks(val period: Boolean, val predicted: Boolean, val fertile: Boolean, val ovulation: Boolean, val logged: Boolean) {
     fun words() = listOfNotNull(
@@ -45,18 +53,24 @@ private data class Marks(val period: Boolean, val predicted: Boolean, val fertil
 fun CalendarScreen(today: LocalDate, onOpen: (LocalDate) -> Unit) {
     val context = LocalContext.current
     val repo = rememberRepo()
-    var offset by rememberSaveable { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val pager = rememberPagerState(HOME) { PAGES }
     var editing by rememberSaveable { mutableStateOf(false) }
     var selectedDay by rememberSaveable { mutableLongStateOf(today.toEpochDay()) }
     val selected = LocalDate.ofEpochDay(selectedDay)
-    val month = YearMonth.from(today).plusMonths(offset.toLong())
+    val month = YearMonth.from(today).plusMonths((pager.currentPage - HOME).toLong())
     val periodDays by repo.periodDays.collectAsStateWithLifecycle(emptySet())
     val settings by repo.settings.collectAsStateWithLifecycle(Settings())
     val forecastFlow = remember(today) { repo.forecast(today) }
     val forecast by forecastFlow.collectAsStateWithLifecycle(null)
-    val entriesFlow = remember(month) { repo.entries(month.atDay(1), month.atEndOfMonth()) }
+    val categories by repo.categories.collectAsStateWithLifecycle(emptyList())
+    val options by repo.options.collectAsStateWithLifecycle(emptyList())
+    // Registros de los meses visibles (±1 para el deslizamiento).
+    val entriesFlow = remember(month) { repo.entries(month.minusMonths(1).atDay(1), month.plusMonths(1).atEndOfMonth()) }
     val entries by entriesFlow.collectAsStateWithLifecycle(emptyList())
     val logged = entries.map { it.date }.toSet()
+    val dayFlow = remember(selectedDay) { repo.entries(selected, selected) }
+    val dayEntries by dayFlow.collectAsStateWithLifecycle(emptyList())
 
     fun marks(d: LocalDate): Marks {
         val upcoming = forecast?.upcoming.orEmpty()
@@ -71,105 +85,178 @@ fun CalendarScreen(today: LocalDate, onOpen: (LocalDate) -> Unit) {
         )
     }
 
-    Page("Calendario") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ offset-- }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Mes anterior") }
-            Text(month.format(monthFmt).replaceFirstChar { it.uppercase() }, Modifier.weight(1f), textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.titleLarge)
-            IconButton({ offset++ }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Mes siguiente") }
-        }
-        if (offset != 0) TextButton({ offset = 0; selectedDay = today.toEpochDay() }) { Text("Volver a hoy") }
-        SwitchRow("Editar días de regla", editing, if (editing) "Toca los días para marcarlos o desmarcarlos" else null) { editing = it }
-
-        Column {
-            Row { listOf("L", "M", "X", "J", "V", "S", "D").forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center) } }
-            val blanks = month.atDay(1).dayOfWeek.value - 1
-            val cells = List<LocalDate?>(blanks) { null } + (1..month.lengthOfMonth()).map { month.atDay(it) }
-            cells.chunked(7).forEach { week ->
-                Row {
-                    week.forEach { day ->
-                        Box(Modifier.weight(1f).aspectRatio(0.85f).padding(1.dp), Alignment.Center) {
-                            if (day != null) {
-                                val enabled = !editing || day <= today
-                                DayCell(day, marks(day), day == today, !editing && day == selected, enabled) {
-                                    if (editing) {
-                                        val on = day !in periodDays
-                                        context.write { setPeriodDay(day, on) }
-                                    } else selectedDay = day.toEpochDay()
-                                }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+        PageHeader("Calendario", actions = {
+            if (pager.currentPage != HOME || selected != today) TextButton({
+                scope.launch { pager.animateScrollToPage(HOME) }; selectedDay = today.toEpochDay()
+            }) { Text("Hoy") }
+        })
+        Column(Modifier.padding(horizontal = Gutter), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(month.format(monthFmt).replaceFirstChar { it.uppercase() }, Modifier.weight(1f).padding(start = 4.dp),
+                    style = MaterialTheme.typography.titleLarge)
+                IconButton({ scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }) {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Mes anterior")
+                }
+                IconButton({ scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }) {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Mes siguiente")
+                }
+            }
+            Legend(settings.showFertile)
+            if (editing) Surface(shape = MaterialTheme.shapes.medium, color = LocalCycleColors.current.periodSoft,
+                contentColor = LocalCycleColors.current.onPeriodSoft) {
+                Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.TouchApp, null, Modifier.size(20.dp))
+                    Text("Toca los días para marcar o quitar la regla", Modifier.weight(1f).padding(horizontal = 10.dp),
+                        style = MaterialTheme.typography.bodyMedium)
+                    TextButton({ editing = false }) { Text("Hecho") }
+                }
+            }
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Column(Modifier.padding(8.dp)) {
+                    Row(Modifier.padding(vertical = 6.dp)) {
+                        listOf("L", "M", "X", "J", "V", "S", "D").forEach {
+                            Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    HorizontalPager(pager, Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, beyondViewportPageCount = 0) { page ->
+                        val m = YearMonth.from(today).plusMonths((page - HOME).toLong())
+                        MonthGrid(m) { day ->
+                            val enabled = !editing || day <= today
+                            DayCell(day, marks(day), day == today, !editing && day == selected, enabled) {
+                                if (editing) {
+                                    val on = day !in periodDays
+                                    context.write { setPeriodDay(day, on) }
+                                } else selectedDay = day.toEpochDay()
                             }
                         }
                     }
-                    repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-        }
-
-        if (!editing) Section(selected.long()) {
-            Text(marks(selected).words().ifEmpty { "Sin marcas" }.replaceFirstChar { it.uppercase() })
-            if (marks(selected).fertile || marks(selected).ovulation) Text(FERTILE_WARNING, style = MaterialTheme.typography.bodySmall)
-            if (selected <= today) Button({ onOpen(selected) }) { Text("Abrir registro de este día") }
-        }
-
-        val colors = LocalCycleColors.current
-        Section("Leyenda") {
-            Legend("Regla registrada") { Box(it.background(colors.period, CircleShape)) }
-            Legend("Regla prevista (borde discontinuo)") { Box(it.dashed(colors.period)) }
-            if (settings.showFertile) {
-                Legend("Ventana fértil estimada") { Box(it.background(colors.fertile, CircleShape)) }
-                Legend("Ovulación estimada (anillo)") { Box(it.border(BorderStroke(3.dp, colors.ovulation), CircleShape)) }
+            if (!editing) OutlinedButton({ editing = true }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Icon(Icons.Rounded.WaterDrop, null, Modifier.size(18.dp), LocalCycleColors.current.period)
+                Spacer(Modifier.width(8.dp))
+                Text("Editar días de regla")
             }
-            Text("•  Día con registros")
+            if (!editing) DayPanel(selected, today, marks(selected), dayEntries.filter { it.date == selected }.mapNotNull { e ->
+                val c = categories.firstOrNull { it.id == e.categoryId } ?: return@mapNotNull null
+                e.optionId?.let { id -> options.firstOrNull { it.id == id }?.let { "${it.emoji} ${it.name}" } }
+                    ?: e.value?.let { "${c.name}: ${it.clean()} ${c.unit}".trim() }
+                    ?: e.text?.let { "${c.name}" }
+            }, onOpen)
         }
     }
-}
-
-private fun Modifier.dashed(color: Color) = drawBehind {
-    val width = 2.dp.toPx()
-    drawCircle(
-        color, (size.minDimension - width) / 2,
-        style = Stroke(width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))),
-    )
 }
 
 @Composable
-private fun Legend(text: String, swatch: @Composable (Modifier) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        swatch(Modifier.size(20.dp))
-        Text(text)
+private fun MonthGrid(month: YearMonth, cell: @Composable (LocalDate) -> Unit) {
+    val blanks = month.atDay(1).dayOfWeek.value - 1
+    val cells = List<LocalDate?>(blanks) { null } + (1..month.lengthOfMonth()).map { month.atDay(it) }
+    // Siempre 6 filas: la altura no salta al cambiar de mes.
+    val padded = cells + List(42 - cells.size) { null }
+    Column {
+        padded.chunked(7).forEach { week ->
+            Row {
+                week.forEach { day ->
+                    Box(Modifier.weight(1f).aspectRatio(1.05f), Alignment.Center) { if (day != null) cell(day) }
+                }
+            }
+        }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Legend(showFertile: Boolean) {
+    val c = LocalCycleColors.current
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.padding(horizontal = 4.dp)) {
+        LegendDot(c.period, "Regla")
+        LegendDot(c.period, "Prevista") { Box(Modifier.size(12.dp).dashed(c.period, 1.5f)) }
+        if (showFertile) {
+            LegendDot(c.fertile, "Fértil (est.)") { Box(Modifier.size(12.dp).clip(CircleShape).background(c.fertile).border(1.dp, c.fertileStrong, CircleShape)) }
+            LegendDot(c.ovulation, "Ovulación (est.)") { Box(Modifier.size(12.dp).border(2.5.dp, c.ovulation, CircleShape)) }
+        }
+        LegendDot(MaterialTheme.colorScheme.primary, "Con registros") {
+            Box(Modifier.size(12.dp), Alignment.Center) { Box(Modifier.size(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)) }
+        }
+    }
+}
+
+private fun Modifier.dashed(color: Color, width: Float = 2f) = drawBehind {
+    val w = width.dp.toPx()
+    drawCircle(color, (size.minDimension - w) / 2, style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
 }
 
 @Composable
 private fun DayCell(day: LocalDate, m: Marks, isToday: Boolean, selected: Boolean, enabled: Boolean, onTap: () -> Unit) {
     val colors = LocalCycleColors.current
-    var circle = Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape)
-    if (m.period) circle = circle.background(colors.period)
-    else if (m.fertile) circle = circle.background(colors.fertile)
-    if (m.predicted) circle = circle.dashed(colors.period)
-    if (m.ovulation) circle = circle.border(3.dp, colors.ovulation, CircleShape)
-    else if (selected) circle = circle.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+    val scheme = MaterialTheme.colorScheme
     val description = listOf(day.short(), if (isToday) "hoy" else "", m.words(), if (selected) "seleccionado" else "")
         .filter { it.isNotEmpty() }.joinToString(", ")
-    Column(
-        Modifier.fillMaxSize().clickable(enabled, onClick = onTap).clearAndSetSemantics {
-            contentDescription = description
-            if (enabled) onClick { onTap(); true }
-        },
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Box(
+        Modifier.fillMaxSize().padding(2.dp).clip(MaterialTheme.shapes.small)
+            .background(if (selected) scheme.primaryContainer.copy(alpha = 0.55f) else Color.Transparent)
+            .clickable(enabled, onClick = onTap)
+            .clearAndSetSemantics { contentDescription = description; if (enabled) onClick { onTap(); true } },
+        Alignment.Center,
     ) {
+        var circle = Modifier.fillMaxSize(0.8f).aspectRatio(1f).clip(CircleShape)
+        circle = when {
+            m.period -> circle.background(colors.period)
+            m.predicted -> circle.background(colors.periodSoft).dashed(colors.period)
+            m.fertile -> circle.background(colors.fertile)
+            else -> circle
+        }
+        if (m.ovulation) circle = circle.border(2.5.dp, colors.ovulation, CircleShape)
+        else if (isToday && !m.period) circle = circle.border(2.dp, scheme.onSurface, CircleShape)
         Box(circle, Alignment.Center) {
             Text(
                 day.dayOfMonth.toString(),
-                style = if (isToday) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (isToday || m.period) FontWeight.ExtraBold else FontWeight.Medium,
                 color = when {
                     m.period -> colors.onPeriod
+                    m.predicted -> colors.onPeriodSoft
                     m.fertile -> colors.onFertile
-                    isToday -> MaterialTheme.colorScheme.primary
-                    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.4f)
+                    else -> scheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f)
                 },
             )
         }
-        Text(if (m.logged) "•" else "", style = MaterialTheme.typography.labelSmall)
+        if (m.logged) Box(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 1.dp).size(5.dp).clip(CircleShape)
+                .background(if (selected) scheme.onPrimaryContainer else scheme.primary),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DayPanel(day: LocalDate, today: LocalDate, m: Marks, summary: List<String>, onOpen: (LocalDate) -> Unit) {
+    val c = LocalCycleColors.current
+    Section(day.weekday()) {
+        val tags = buildList {
+            if (m.period) add(Triple("Regla", c.period, c.onPeriod))
+            if (m.predicted) add(Triple("Regla prevista", c.periodSoft, c.onPeriodSoft))
+            if (m.fertile) add(Triple("Ventana fértil estimada", c.fertile, c.onFertile))
+            if (m.ovulation) add(Triple("Ovulación estimada", c.fertile, c.onFertile))
+        }
+        if (tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            tags.forEach { (t, bg, fg) ->
+                Surface(shape = CircleShape, color = bg, contentColor = fg) {
+                    Text(t, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+        if (summary.isNotEmpty()) Text(summary.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+        else if (tags.isEmpty()) Text(if (day <= today) "Nada registrado este día." else "Sin previsiones para este día.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (m.fertile || m.ovulation || m.predicted) Disclaimer(FERTILE_WARNING)
+        if (day <= today) FilledTonalButton({ onOpen(day) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Icon(if (summary.isEmpty()) Icons.Rounded.Add else Icons.Rounded.Edit, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (summary.isEmpty()) "Registrar este día" else "Ver o editar el registro")
+        }
     }
 }
