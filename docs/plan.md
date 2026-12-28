@@ -7,3 +7,6 @@
 - [x] Fase 2: observar Flo en el emulador de Android -> docs/analisis/observacion-flo.md
 - [ ] Fase 3: especificación y afinado con el usuario
 - [ ] Fase 4: desarrollo
+- [x] Fase 3-4: versión 0.1.0 (motor, datos cifrados, recordatorios, interfaz, revisión de seguridad)
+- [ ] Fase 5: prueba en móvil real y ajustes según uso
+- [ ] Fase 6: GitHub y autoactualización (cuando se pida)

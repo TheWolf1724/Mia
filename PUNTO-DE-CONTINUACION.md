@@ -1,8 +1,10 @@
 # Punto de continuación (28 dic 2026)
-Fases 1 (análisis) y 2 (observación de Flo) hechas. Ventana fértil: sí, con aviso. Kotlin + Compose aprobado: ver docs/. Todo en local.
+**0.1.0 compilada y probada en emulador:** `MIA-0.1.0.apk` (firmada). Pruebas: docs/pruebas-0.1.0.md. Seguridad: docs/revision-seguridad.md.
 
-Pendiente de la persona usuaria:
-1. Especificación: cómo deben insistir los recordatorios.
-2. Resto de decisiones: bloqueo, notificaciones, modo discreto, actualizaciones, copias, clave de firma, minSdk 26 (docs/normativa/seguridad-y-normativa.md).
+Pendiente:
+1. Probar en móvil real y recoger opinión.
+2. Copia de seguridad de `~/Documents/MIA-firma/` (clave de firma y contraseña) fuera del PC.
+3. Probar bloqueo, copia/restauración, informe y reinicio.
+4. GitHub y autoactualización cuando se pida (la app no tiene permiso de internet).
 
-Emulador: AVD `mia-flo` (`~/Android/Sdk/emulator/emulator -avd mia-flo`, lanzar con límites de recursos). Siguiente: Fase 3, especificación.
+Compilar: `./build.sh :app:assembleRelease`. Emulador: AVD `mia-flo`. Todo en local.
