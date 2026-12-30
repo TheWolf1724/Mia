@@ -1,6 +1,14 @@
 # Changelog
 Formato: Keep a Changelog. Versionado: SemVer.
 
+## [0.7.1] - 2026-12-30
+### Corregido
+- El calendario distingue el día de hoy, el seleccionado y la ventana fértil; la línea de media queda a su altura.
+- El anillo no se desborda en apaisado; las pantallas de bloqueo se pueden desplazar.
+- «Próximo aviso» se actualiza al cambiar los recordatorios; el buscador deja un solo nivel de flujo.
+- La bienvenida no se acorta al girar; dos importaciones seguidas no pierden lo apuntado entre ambas.
+- Mejoras para lector de pantalla y textos más claros.
+
 ## [0.7.0] - 2026-12-30
 ### Añadido
 - PIN propio de MIA y oferta de bloqueo en la bienvenida.

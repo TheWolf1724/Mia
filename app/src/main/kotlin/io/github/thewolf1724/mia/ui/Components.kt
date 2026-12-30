@@ -1,5 +1,7 @@
 package io.github.thewolf1724.mia.ui
 
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -199,7 +201,8 @@ fun Stepper(text: String, label: String, canMinus: Boolean = true, canPlus: Bool
                 Icon(Icons.Rounded.Remove, "Menos: $label")
             }
             Text(
-                text, Modifier.widthIn(min = if (big) 140.dp else 96.dp).padding(horizontal = 12.dp).clearAndSetSemantics { contentDescription = "$label: $text" },
+                text, Modifier.widthIn(min = if (big) 140.dp else 96.dp).padding(horizontal = 12.dp)
+                    .clearAndSetSemantics { contentDescription = "$label: $text"; liveRegion = LiveRegionMode.Polite },
                 style = if (big) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
             )
             FilledIconButton(onPlus, Modifier.size(if (big) 56.dp else 44.dp), enabled = canPlus) {

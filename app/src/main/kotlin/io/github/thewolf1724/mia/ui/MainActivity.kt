@@ -337,7 +337,7 @@ private fun LockScreen(activity: FragmentActivity, pin: String?) {
         if (!asked) { asked = true; ask() }
         onPauseOrDispose {}
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         IconBadge(Icons.Rounded.Lock, size = 88.dp)
         Spacer(Modifier.height(24.dp))
         Text("MIA está bloqueada", style = MaterialTheme.typography.headlineMedium)
@@ -358,7 +358,7 @@ private fun LockScreen(activity: FragmentActivity, pin: String?) {
 
 @Composable
 private fun OpenErrorScreen(activity: FragmentActivity) {
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         IconBadge(Icons.Rounded.Lock, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer, 88.dp)
         Spacer(Modifier.height(24.dp))
         Text("No se han podido abrir tus datos", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)

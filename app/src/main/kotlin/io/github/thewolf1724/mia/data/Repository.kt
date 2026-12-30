@@ -406,12 +406,14 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
             try { BackupCodec.decode(plain) } finally { plain.fill(0) }
         }
         withDb { db ->
-            // Por si era la copia equivocada. Con la base vacía no hay nada que guardar, y un reintento el mismo día
-            // no debe pisar los datos originales.
+            // Por si era la copia equivocada. Con la base vacía no hay nada que guardar, y un reintento sin haber
+            // apuntado nada entretanto no debe pisar los datos originales.
             val before = readAll(db)
             if (before.isBlank()) SnapshotStore.discardUndo(app)
-            else if (!SnapshotStore.isRecentUndo(app)) SnapshotStore.write(app, BuildConfig.VERSION_NAME, before, SnapshotStore.UNDO)
+            else if (!SnapshotStore.canUndo(app) || !SnapshotStore.isLastImport(app, before))
+                SnapshotStore.write(app, BuildConfig.VERSION_NAME, before, SnapshotStore.UNDO)
             replaceAll(db, backup)
+            SnapshotStore.rememberImport(app, readAll(db))
         }
         KeyLoss.dismiss(app) // restaurada la copia, los restos ilegibles ya no sirven
     }

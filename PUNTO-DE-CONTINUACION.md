@@ -1,6 +1,6 @@
 # Punto de continuación (30 dic 2026)
-**Publicada 0.7.0**: revisada por agentes independientes; la actualización desde la 0.6.0 (SQLCipher 4.17.0) se probó
-en emulador. Falta probar en móvil.
+**Publicada 0.7.1**: arreglos de tres revisiones (uso, seguridad, errores); compilada y con tests, sin probar en emulador.
+Falta probar en móvil.
 
 **Pendiente:**
 1. Probar en móvil: notas escritas deprisa, PIN propio, avisos.

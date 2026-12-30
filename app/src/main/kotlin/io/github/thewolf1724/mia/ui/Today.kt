@@ -119,7 +119,7 @@ private fun Hero(
     val ringLabel = listOf(top, big, bottom).filter { it.isNotBlank() }.joinToString(" ") +
         (ring?.let { ". Día ${it.today} de un ciclo de unos ${it.length} días; fase: ${it.todayPhase.label}" } ?: "")
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        CycleRing(ring, Modifier.fillMaxWidth(0.8f).widthIn(max = 340.dp).clearAndSetSemantics { contentDescription = ringLabel }) {
+        CycleRing(ring, Modifier.widthIn(max = 425.dp).fillMaxWidth(0.8f).clearAndSetSemantics { contentDescription = ringLabel }) {
             Column(Modifier.fillMaxWidth(0.66f), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (top.isNotBlank()) Text(top, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center, maxLines = 2)
@@ -149,12 +149,12 @@ private fun Hero(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (inPeriod) OutlinedButton(
                 { context.write { setPeriodDay(today, false) } },
-                Modifier.weight(1f).heightIn(min = 56.dp).semantics { contentDescription = "Hoy con regla. Toca para quitarla" },
+                Modifier.weight(1f).heightIn(min = 56.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp),
             ) {
                 Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), cycle.period)
                 Spacer(Modifier.width(6.dp))
-                Text("Hoy con regla", maxLines = 2, textAlign = TextAlign.Center)
+                Text("Quitar regla de hoy", maxLines = 2, textAlign = TextAlign.Center)
             } else Button(
                 { context.write { setPeriodDay(today, true) } }, Modifier.weight(1f).heightIn(min = 56.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = cycle.period, contentColor = cycle.onPeriod),

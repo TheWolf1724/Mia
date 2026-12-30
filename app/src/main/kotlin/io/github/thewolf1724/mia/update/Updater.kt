@@ -170,6 +170,8 @@ class InstallReceiver : BroadcastReceiver() {
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION ->
                 intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)?.let {
+                    // Android no deja abrir la confirmación si MIA ya no está a la vista.
+                    Updater.message = "Si no aparece la confirmación, vuelve a pulsar Actualizar sin salir de MIA."
                     runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 }
             PackageInstaller.STATUS_SUCCESS -> Unit

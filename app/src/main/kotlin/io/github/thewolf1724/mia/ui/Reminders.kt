@@ -1,5 +1,6 @@
 package io.github.thewolf1724.mia.ui
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.material.icons.rounded.Verified
 import io.github.thewolf1724.mia.reminders.Reminders
@@ -46,7 +47,8 @@ fun RemindersScreen(onBack: () -> Unit) {
         val s = settings ?: return@Page
         PermissionCards()
         Section("¿Llegarán los avisos?", Icons.Rounded.Verified) {
-            val next = remember(s, reminders) { Reminders.next(context) }
+            val tick by Reminders.changes.collectAsState()
+            val next = remember(tick) { Reminders.next(context) }
             Text(next?.let { "Próximo aviso: ${it.toLocalDate().short()} a las ${hhmm(it.hour * 60 + it.minute)}" } ?: "No hay avisos programados.")
             Text("Algunos móviles cierran las apps para ahorrar batería. Si no llegan, quita a MIA el ahorro de batería.",
                 style = MaterialTheme.typography.bodySmall)
@@ -114,7 +116,7 @@ fun RemindersScreen(onBack: () -> Unit) {
             }
             RowDivider()
             SwitchRow(
-                "Texto discreto", s.discreetNotifications || s.lockEnabled,
+                "Notificaciones discretas", s.discreetNotifications || s.lockEnabled,
                 if (s.lockEnabled) "Siempre activo mientras MIA esté bloqueada" else "No muestra datos íntimos en la notificación",
                 Icons.Rounded.VisibilityOff,
             ) { on -> update { it.copy(discreetNotifications = on) } }

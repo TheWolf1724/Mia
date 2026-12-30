@@ -160,8 +160,12 @@ internal object SnapshotStore {
         return file.isFile
     }
 
-    fun isRecentUndo(context: Context) =
-        canUndo(context) && System.currentTimeMillis() - file(context, UNDO).lastModified() < 86_400_000
+    fun rememberImport(context: Context, data: BackupData) =
+        prefs(context).edit().putInt("imported", BackupCodec.encode(data).hashCode()).apply()
+
+    /** ¿Siguen los datos tal como los dejó la última importación? */
+    fun isLastImport(context: Context, data: BackupData) =
+        prefs(context).getInt("imported", 0) == BackupCodec.encode(data).hashCode()
 
     fun discardUndo(context: Context) { file(context, UNDO).delete() }
     private fun prefs(context: Context) = context.getSharedPreferences("snapshot", Context.MODE_PRIVATE)

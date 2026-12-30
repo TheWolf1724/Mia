@@ -1,5 +1,6 @@
 package io.github.thewolf1724.mia.ui
 
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.remember
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -162,10 +163,12 @@ private fun CycleBars(rows: List<CycleRow>, average: Double?) {
     val max = (values.max().coerceAtLeast(average?.toInt() ?: 0) + 4).coerceAtLeast(1)
     val label = "Duración de ciclos en días: " + rows.joinToString { "${it.start.tiny()}, ${it.length}" } +
         (average?.let { ". Media ${it.clean()}" } ?: "")
+    val labelHeight = with(LocalDensity.current) { MaterialTheme.typography.labelMedium.lineHeight.toPx() + 2.dp.toPx() }
     Column(Modifier.semantics(mergeDescendants = true) { contentDescription = label }) {
         Row(Modifier.fillMaxWidth().height(160.dp).drawBehind {
             if (average != null) {
-                val y = size.height * (1 - (average / max).toFloat() * 0.86f)
+                val area = size.height - labelHeight
+                val y = size.height - area * (average / max).toFloat() * 0.86f
                 drawLine(avgColor, Offset(0f, y), Offset(size.width, y), 2.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx())))
             }

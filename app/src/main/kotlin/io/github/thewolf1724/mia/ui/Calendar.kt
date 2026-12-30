@@ -1,5 +1,10 @@
 package io.github.thewolf1724.mia.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import java.time.temporal.ChronoUnit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -96,7 +101,7 @@ fun CalendarScreen(today: LocalDate, onOpen: (LocalDate) -> Unit) {
         })
         Column(Modifier.padding(horizontal = Gutter), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(month.format(monthFmt).replaceFirstChar { it.uppercase() }, Modifier.weight(1f).padding(start = 4.dp),
+                Text(month.format(monthFmt).replaceFirstChar { it.uppercase() }, Modifier.weight(1f).padding(start = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.titleLarge)
                 IconButton({ scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }) {
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Mes anterior")
@@ -180,7 +185,11 @@ private fun PastPeriod(today: LocalDate) {
         dismissButton = { TextButton({ open = false }) { Text("Cancelar") } },
     ) {
         DateRangePicker(state, Modifier.weight(1f),
-            title = { Text("Primer y último día de esa regla", Modifier.padding(start = 24.dp, top = 16.dp)) })
+            title = {
+                Text(if (days > 14) "Como mucho 14 días: revisa las fechas" else "Primer y último día de esa regla",
+                    Modifier.padding(start = 24.dp, top = 16.dp),
+                    color = if (days > 14) MaterialTheme.colorScheme.error else Color.Unspecified)
+            })
     }
 }
 
@@ -228,11 +237,12 @@ private fun Modifier.dashed(color: Color, width: Float = 2f) = drawBehind {
 private fun DayCell(day: LocalDate, m: Marks, isToday: Boolean, selected: Boolean, enabled: Boolean, onTap: () -> Unit) {
     val colors = LocalCycleColors.current
     val scheme = MaterialTheme.colorScheme
-    val description = listOf(day.short(), if (isToday) "hoy" else "", m.words(), if (selected) "seleccionado" else "")
+    val description = listOf(day.weekday(), if (isToday) "hoy" else "", m.words(), if (selected) "seleccionado" else "")
         .filter { it.isNotEmpty() }.joinToString(", ")
     Box(
         Modifier.fillMaxSize().padding(2.dp).clip(MaterialTheme.shapes.small)
             .background(if (selected) scheme.primaryContainer.copy(alpha = 0.55f) else Color.Transparent)
+            .then(if (selected) Modifier.border(1.5.dp, scheme.primary, MaterialTheme.shapes.small) else Modifier)
             .clickable(enabled, onClick = onTap)
             .clearAndSetSemantics { contentDescription = description; if (enabled) onClick { onTap(); true } },
         Alignment.Center,
@@ -241,7 +251,7 @@ private fun DayCell(day: LocalDate, m: Marks, isToday: Boolean, selected: Boolea
         circle = when {
             m.period -> circle.background(colors.period)
             m.predicted -> circle.background(colors.periodSoft).dashed(colors.period)
-            m.fertile -> circle.background(colors.fertile)
+            m.fertile -> circle.background(colors.fertile).border(1.5.dp, colors.fertileStrong, CircleShape)
             else -> circle
         }
         if (m.ovulation) circle = circle.border(2.5.dp, colors.ovulation, CircleShape)
@@ -259,6 +269,8 @@ private fun DayCell(day: LocalDate, m: Marks, isToday: Boolean, selected: Boolea
                 },
             )
         }
+        // Hoy se distingue también con regla u ovulación.
+        if (isToday) Box(Modifier.align(Alignment.TopCenter).width(14.dp).height(3.dp).clip(CircleShape).background(scheme.onSurface))
         if (m.logged) Box(
             Modifier.align(Alignment.BottomCenter).padding(bottom = 1.dp).size(5.dp).clip(CircleShape)
                 .background(if (selected) scheme.onPrimaryContainer else scheme.primary),

@@ -184,7 +184,6 @@ fun PrivacyScreen(activity: FragmentActivity, onBack: () -> Unit) {
         appScope.launch {
             val stored = withContext(Dispatchers.Default) { AppPin.create(chars) }
             chars.fill('0')
-            Session.unlocked = true
             context.write { updateSettings { it.copy(pin = stored) } }
         }
     }

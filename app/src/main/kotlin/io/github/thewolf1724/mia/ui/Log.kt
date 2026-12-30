@@ -318,7 +318,12 @@ private fun OptionGrid(date: LocalDate, category: Category, options: List<Option
         val entry = entries.firstOrNull { it.optionId == option.id }
         OptionBubble(option.icon, option.name, entry != null, tint, width, entry?.intensity ?: 0) {
             context.write {
-                if (entry != null) removeEntry(date, category.id, option.id) else saveEntry(Entry(date, category.id, option.id))
+                if (entry != null) removeEntry(date, category.id, option.id) else {
+                    if (category.key == Keys.FLOW && option.key in FLOW_LEVELS) options
+                        .filter { it.key in FLOW_LEVELS && it.id != option.id }
+                        .forEach { removeEntry(date, category.id, it.id) }
+                    saveEntry(Entry(date, category.id, option.id))
+                }
             }
         }
     }

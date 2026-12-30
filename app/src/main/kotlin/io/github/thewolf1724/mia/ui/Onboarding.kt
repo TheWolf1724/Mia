@@ -125,16 +125,18 @@ fun Onboarding() {
     val (notifications, askNotifications) = rememberNotificationPermission()
     val (exact, askExact) = rememberExactAlarms()
     // Se decide una vez: si un permiso no existe en esta versión de Android o ya está concedido, no se pregunta.
-    val steps = remember {
-        Step.entries.filter {
+    // Se guarda con la pantalla: al girar o cambiar de tema, los permisos ya dados no acortan la lista.
+    val stepNames = rememberSaveable {
+        ArrayList(Step.entries.filter {
             when (it) {
                 Step.NOTIFICATIONS -> Build.VERSION.SDK_INT >= 33 && !notifications
                 Step.ALARMS -> Build.VERSION.SDK_INT >= 31 && !exact
                 Step.LOCK -> context.getSystemService(KeyguardManager::class.java).isDeviceSecure
                 else -> true
             }
-        }
+        }.map { it.name })
     }
+    val steps = stepNames.map { Step.valueOf(it) }
     var index by rememberSaveable { mutableIntStateOf(0) }
     var reached by rememberSaveable { mutableIntStateOf(0) }
     var mode by rememberSaveable { mutableStateOf(Mode.CYCLE) }

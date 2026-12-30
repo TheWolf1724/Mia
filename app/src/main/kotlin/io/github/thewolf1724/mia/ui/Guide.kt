@@ -35,7 +35,7 @@ const val GUIDE_PAGES = 4
 fun GuidePage(page: Int) {
     val (title, text) = when (page) {
         0 -> "Hoy, de un vistazo" to "El anillo es tu ciclo: cada segmento es un día. Los colores marcan la regla, la ventana fértil " +
-            "estimada y el resto de fases; el punto blanco es hoy. Debajo verás la próxima regla estimada y su margen."
+            "estimada y el resto de fases; el punto grande es hoy. Debajo verás la próxima regla estimada y su margen."
         1 -> "Registra con +" to "El botón redondo del centro abre el registro del día. Toca «Me ha venido» cuando empiece la regla " +
             "y marca cómo estás con un toque: síntomas, ánimo, flujo, sueño… Lo que más uses aparecerá primero."
         2 -> "Tu calendario" to "Desliza entre meses. Los días de regla van rellenos; los previstos, con borde. Toca un día para ver " +

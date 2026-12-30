@@ -1,5 +1,6 @@
 package io.github.thewolf1724.mia.reminders
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -121,6 +122,7 @@ object Reminders {
             setAlarm(context, ACTION_NEXT, next)
             prefs.edit().putString(PENDING, next.toString()).apply()
         }
+        changes.value++
         prefs.getString(LATER, null)?.let(LocalDateTime::parse)?.let {
             if (it.toLocalDate() >= now.toLocalDate() && s.periodPending(now.toLocalDate()) != null) setAlarm(context, ACTION_LATER, it)
             else cancelLater(context)
@@ -146,6 +148,9 @@ object Reminders {
             alarms(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 15 * 60_000, intent)
         }
     }
+
+    /** Cambia cada vez que se reprograma: la pantalla de avisos se refresca con ello. */
+    val changes = MutableStateFlow(0)
 
     private const val SNOOZED = "snoozed."
 

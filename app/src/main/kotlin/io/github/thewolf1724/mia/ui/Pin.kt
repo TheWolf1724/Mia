@@ -1,5 +1,10 @@
 package io.github.thewolf1724.mia.ui
 
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -36,8 +41,9 @@ fun PinPrompt(stored: String, button: String, onSuccess: () -> Unit) {
     LaunchedEffect(wait > 0) { while (wait > 0) { delay(500); wait = AppPin.waitSeconds(context) } }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         DigitsField("PIN de MIA", pin) { pin = it; wrong = false }
-        if (wait > 0) Text("Demasiados intentos. Espera $wait s.", color = MaterialTheme.colorScheme.error)
-        else if (wrong) Text("PIN incorrecto", color = MaterialTheme.colorScheme.error)
+        val announce = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+        if (wait > 0) Text("Demasiados intentos. Espera $wait s.", announce, color = MaterialTheme.colorScheme.error)
+        else if (wrong) Text("PIN incorrecto", announce, color = MaterialTheme.colorScheme.error)
         Button(
             {
                 busy = true
@@ -61,7 +67,7 @@ fun NewPinDialog(onDismiss: () -> Unit, onSet: (CharArray) -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text("PIN propio de MIA") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Al menos ${AppPin.MIN_DIGITS} cifras, distintas del PIN del móvil. Si lo olvidas no se puede recuperar: " +
                     "habría que borrar los datos de la app y restaurar una copia de seguridad. Haz una copia antes si no la tienes.")
                 DigitsField("PIN nuevo", first) { first = it }
