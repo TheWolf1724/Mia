@@ -311,7 +311,7 @@ Contexto: el APK se descarga de las releases de un repo **público** de GitHub y
 
 ### 4.3 Procedimiento de sala limpia
 
-1. **Separar papeles.** El agente "observador" estudia Flo y escribe solo `docs/analisis/funciones-flo.md`: especificación funcional en palabras propias (qué hace, nunca cómo está escrito). Los agentes "implementadores" trabajan **solo** con la especificación de MIA (`docs/requisitos.md` y `docs/arquitectura/`). No ven capturas de Flo, ni sus textos, ni el análisis en bruto.
+1. **Separar papeles.** El agente "observador" estudia Flo y escribe solo `analisis-local/analisis-flo/funciones-flo.md` (fuera del repositorio): especificación funcional en palabras propias (qué hace, nunca cómo está escrito). Los agentes "implementadores" trabajan **solo** con la especificación de MIA (`docs/requisitos.md` y `docs/arquitectura/`). No ven capturas de Flo, ni sus textos, ni el análisis en bruto.
 2. **Filtro.** Antes de pasar a implementación, una revisión (Opus/"icv") quita de la especificación cualquier texto literal, nombre de pantalla propio de Flo o detalle de expresión, y deja solo ideas y requisitos.
 3. **Diseño propio.** Interfaz, textos, iconos, colores y nombre originales. Iconos de librerías con licencia compatible (por ejemplo, Material Symbols, Apache 2.0), con su licencia anotada.
 4. **Trazabilidad.** Cada requisito de MIA indica su origen ("observación de funcionalidad", "petición de la usuaria" o "literatura: referencia"). Queda en `docs/decisiones/` y git conserva el historial como prueba de creación independiente.
