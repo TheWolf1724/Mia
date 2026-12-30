@@ -1,5 +1,6 @@
 package io.github.thewolf1724.mia.ui
 
+import android.app.KeyguardManager
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -41,6 +42,7 @@ private const val MAX_BACKUP = 50 * 1024 * 1024
 
 @Composable
 fun SettingsScreen(onOpen: (String) -> Unit) {
+    val reauth = rememberReauth()
     val context = LocalContext.current
     val repo = rememberRepo()
     val settings by repo.settings.collectAsStateWithLifecycle(null)
@@ -94,7 +96,7 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
     if (wiping) ConfirmDialog(
         "¿Borrar todo?", "Se eliminarán todos tus registros, ajustes y recordatorios. No se puede deshacer.",
         "Borrar todo", { wiping = false },
-    ) { context.write { wipeAll() } }
+    ) { reauth("Borrar todos los datos") { context.write { wipeAll() } } }
 }
 
 @Composable
@@ -109,9 +111,9 @@ fun CycleSettingsScreen(onBack: () -> Unit) {
         Group("Duraciones") {
             Text("Si no las indicas, MIA aprende de tus registros.", Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OptionalStepper("Duración habitual del ciclo", s.typicalCycle, 15..90, 28, "días") { v -> update { it.copy(typicalCycle = v) } }
+            OptionalStepper("Duración habitual del ciclo", s.typicalCycle, 15..90, 29, "días") { v -> update { it.copy(typicalCycle = v) } }
             RowDivider()
-            OptionalStepper("Duración habitual de la regla", s.typicalPeriod, 1..14, 5, "días") { v -> update { it.copy(typicalPeriod = v) } }
+            OptionalStepper("Duración habitual de la regla", s.typicalPeriod, 1..14, 4, "días") { v -> update { it.copy(typicalPeriod = v) } }
             RowDivider()
             OptionalStepper("Fase lútea", s.lutealLength, 8..18, 13, "días", subtitle = "Días entre la ovulación y la regla siguiente") { v ->
                 update { it.copy(lutealLength = v) }
@@ -159,7 +161,7 @@ fun PrivacyScreen(activity: FragmentActivity, onBack: () -> Unit) {
         val s = settings ?: return@Page
         Group {
             SwitchRow("Bloquear con huella o PIN", s.lockEnabled, "También impide las capturas de pantalla", Icons.Rounded.Fingerprint) { on ->
-                if (!activity.canLock()) {
+                if (!activity.getSystemService(KeyguardManager::class.java).isDeviceSecure) {
                     // Sin bloqueo en el móvil no se puede activar, pero sí desactivar.
                     if (on) context.toast("Configura antes una huella o un PIN en el móvil.") else update { it.copy(lockEnabled = false) }
                 } else activity.authenticate(if (on) "Activar bloqueo" else "Quitar bloqueo") {
@@ -207,6 +209,16 @@ fun AboutScreen(onBack: () -> Unit) {
             Text("Las fechas de regla, ventana fértil y ovulación son estimaciones. MIA no es infalible: no existen «días seguros».")
             Text("Si algo te preocupa, consulta a un profesional sanitario.")
         }
+        Section("Base científica", Icons.Rounded.School) {
+            listOf(
+                "Ciclo, regla y fase lútea de referencia: Bull y otros, npj Digital Medicine 2019 (612 613 ciclos).",
+                "Variabilidad entre ciclos: Li y otros, npj Digital Medicine 2020.",
+                "Ventana fértil de seis días: Wilcox y otros, NEJM 1995.",
+                "Rangos habituales: FIGO (Munro y otros, 2018; revisión de 2023).",
+                "Margen personal: inspirado en la inferencia conforme adaptativa (Gibbs y Candès, 2021).",
+            ).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            Text("Los demás umbrales son decisiones de diseño de MIA, no cifras clínicas.", style = MaterialTheme.typography.bodyMedium)
+        }
         Section("Licencias", Icons.Rounded.Description) {
             Text("Tipografía Nunito © The Nunito Project Authors, con licencia SIL Open Font License 1.1.", style = MaterialTheme.typography.bodyMedium)
             Text("Iconos Material Symbols © Google, con licencia Apache 2.0.", style = MaterialTheme.typography.bodyMedium)
@@ -234,6 +246,7 @@ private fun BirthYear(value: Int?, onChange: (Int?) -> Unit) {
 @Composable
 private fun Backup() {
     val context = LocalContext.current
+    val reauth = rememberReauth()
     var exportTo by rememberSaveable { mutableStateOf<String?>(null) }
     val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
         Session.pickerSince = 0L
@@ -245,7 +258,7 @@ private fun Backup() {
         Text("Guárdala donde quieras (otra carpeta, un pendrive, tu nube). Sin la frase de paso no se puede recuperar.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         BigButton("Exportar copia", icon = Icons.Rounded.Upload, enabled = !BackupState.busy) {
-            Session.launchPicker(context) { create.launch("mia-${LocalDate.now()}.mia") }
+            reauth("Exportar tus datos") { Session.launchPicker(context) { create.launch("mia-${LocalDate.now()}.mia") } }
         }
         OutlinedButton(startImport, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !BackupState.busy) {
             Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Importar copia")
@@ -304,6 +317,7 @@ object BackupState {
 @Composable
 fun rememberImportBackup(onRestored: () -> Unit = {}): () -> Unit {
     val context = LocalContext.current
+    val reauth = rememberReauth()
     var importFrom by rememberSaveable { mutableStateOf<String?>(null) }
     val restored by rememberUpdatedState(onRestored)
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
@@ -331,6 +345,8 @@ fun rememberImportBackup(onRestored: () -> Unit = {}): () -> Unit {
                     "La frase o el archivo no son válidos"
                 } catch (e: Exception) {
                     "No se ha podido leer la copia"
+                } catch (e: OutOfMemoryError) {
+                    "La copia es demasiado grande para este móvil"
                 } finally {
                     pass.fill('\u0000')
                     BackupState.busy = false
@@ -339,7 +355,7 @@ fun rememberImportBackup(onRestored: () -> Unit = {}): () -> Unit {
             }
         }
     }
-    return { if (!BackupState.busy) Session.launchPicker(context) { open.launch(arrayOf("*/*")) } }
+    return { if (!BackupState.busy) reauth("Importar una copia") { Session.launchPicker(context) { open.launch(arrayOf("*/*")) } } }
 }
 
 private fun readLimited(app: MiaApp, uri: Uri): ByteArray = app.contentResolver.openInputStream(uri)!!.use { input ->

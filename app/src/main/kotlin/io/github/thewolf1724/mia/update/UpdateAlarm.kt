@@ -9,11 +9,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import io.github.thewolf1724.mia.BuildConfig
-import io.github.thewolf1724.mia.MiaApp
 import io.github.thewolf1724.mia.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDateTime
@@ -27,8 +25,7 @@ class UpdateReceiver : BroadcastReceiver() {
         MainScope().launch(Dispatchers.IO) {
             try {
                 withTimeoutOrNull(9_000) {
-                    val settings = (context.applicationContext as MiaApp).repository.settings.first()
-                    if (!settings.updateCheck) return@withTimeoutOrNull
+                    if (!prefs(context).getBoolean("enabled", true)) return@withTimeoutOrNull
                     val info = runCatching { latestRelease() }.getOrNull() ?: return@withTimeoutOrNull
                     val newer = info.versionCode > BuildConfig.VERSION_CODE
                     prefs(context).edit().putLong("checked", System.currentTimeMillis()).putBoolean("current", !newer).apply()

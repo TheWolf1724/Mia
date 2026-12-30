@@ -15,6 +15,21 @@ fun cycleRows(periods: List<Period>): List<CycleRow> = periods.mapIndexed { i, p
     )
 }
 
+/** Lo que de verdad se ha registrado, sin estimaciones ni valores de referencia. */
+data class Observed(val cycle: Double?, val cycles: Int, val period: Double?, val periods: Int, val difference: Double?)
+
+fun observed(rows: List<CycleRow>, today: LocalDate): Observed {
+    val lengths = rows.mapNotNull { it.length }.filter { it in 15..90 }.takeLast(12)
+    val durations = rows.filter { it.start.plusDays(it.periodDays - 1L) < today }.map { it.periodDays }.filter { it in 2..15 }.takeLast(12) // como el motor: un solo día suele ser sin terminar de anotar
+    // Solo entre ciclos que de verdad fueron seguidos.
+    val changes = rows.map { r -> r.length?.takeIf { it in 15..90 } }
+        .zipWithNext { a, b -> if (a != null && b != null) kotlin.math.abs(b - a) else null }.filterNotNull().takeLast(11).sorted()
+    fun mean(x: List<Int>) = x.takeIf { it.isNotEmpty() }?.average()?.let { Math.round(it * 10) / 10.0 }
+    // Mediana de la diferencia entre ciclos seguidos: medida de variabilidad de Li 2020.
+    val difference = changes.takeIf { it.isNotEmpty() }?.let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2.0 }
+    return Observed(mean(lengths), lengths.size, mean(durations), durations.size, difference)
+}
+
 enum class Phase(val label: String) { PERIOD("Regla"), FOLLICULAR("Folicular"), FERTILE("Fértil (estimada)"), LUTEAL("Lútea (estimada)") }
 
 /** Fase aproximada de una fecha, contando la ovulación hacia atrás desde la siguiente regla. */
@@ -29,7 +44,7 @@ private fun phaseOf(date: LocalDate, periods: List<Period>, averageCycle: Int, l
     val ovulation = next.minusDays(luteal.toLong())
     return when {
         date < ovulation.minusDays(5) -> Phase.FOLLICULAR
-        date <= ovulation.plusDays(1) -> Phase.FERTILE
+        date <= ovulation -> Phase.FERTILE // seis días que acaban en la ovulación (Wilcox 1995)
         else -> Phase.LUTEAL
     }
 }
@@ -41,7 +56,7 @@ fun symptomsByPhase(
     val wanted = categories.filter { it.kind == Kind.CHIPS && (it.key == Keys.SYMPTOMS || it.key == Keys.MOOD || !it.builtin) }
         .map { it.id }.toSet()
     val lengths = cycleRows(periods).mapNotNull { it.length }.filter { it in 15..90 }
-    val average = if (lengths.isEmpty()) 28 else lengths.average().toInt()
+    val average = if (lengths.isEmpty()) 29 else lengths.average().toInt()
     val byId = options.associateBy { it.id }
     return entries.filter { it.categoryId in wanted && it.optionId in byId }
         .mapNotNull { e -> phaseOf(e.date, periods, average, luteal)?.let { it to byId.getValue(e.optionId!!) } }

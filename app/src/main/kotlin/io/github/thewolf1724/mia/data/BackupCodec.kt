@@ -118,6 +118,9 @@ object BackupCodec {
         }
     }
 
+    /** Un identificador enorme agotaría la numeración de la base e impediría volver a escribir. */
+    private const val MAX_ID = 1_000_000_000L
+
     /** Comprobaciones semánticas; también se aplican al exportar para no generar copias inválidas. */
     fun validate(d: BackupData) {
         require(d.settings.size <= MAX_SETTINGS && d.categories.size <= MAX_CATEGORIES && d.options.size <= MAX_OPTIONS &&
@@ -125,14 +128,14 @@ object BackupCodec {
         d.settings.forEach { (k, v) -> require(k.length <= MAX_NAME && v.length <= MAX_TEXT) { "Ajuste inválido" } }
         val cats = HashMap<Long, Category>()
         for (c in d.categories) {
-            require(c.id > 0 && cats.put(c.id, c) == null) { "Identificador de categoría inválido" }
+            require(c.id in 1..MAX_ID && cats.put(c.id, c) == null) { "Identificador de categoría inválido" }
             require(c.name.isNotBlank() && c.name.length <= MAX_NAME && c.emoji.length <= MAX_NAME &&
                 c.unit.length <= MAX_NAME && c.key.length <= MAX_NAME) { "Categoría inválida" }
         }
         require(d.categories.filter { it.key.isNotEmpty() }.let { k -> k.size == k.distinctBy { it.key }.size }) { "Categorías duplicadas" }
         val opts = HashMap<Long, Option>()
         for (o in d.options) {
-            require(o.id > 0 && opts.put(o.id, o) == null) { "Identificador de opción inválido" }
+            require(o.id in 1..MAX_ID && opts.put(o.id, o) == null) { "Identificador de opción inválido" }
             require(cats[o.categoryId]?.kind == Kind.CHIPS) { "Opción sin categoría válida" }
             require(o.name.isNotBlank() && o.name.length <= MAX_NAME && o.emoji.length <= MAX_NAME && o.key.length <= MAX_NAME) { "Opción inválida" }
         }
@@ -149,6 +152,7 @@ object BackupCodec {
         d.periodDays.forEach { require(it in MIN_DATE..MAX_DATE) { "Fecha fuera de rango" } }
         val reminderIds = HashSet<Long>()
         for (r in d.reminders) {
+            require(r.id in 0..MAX_ID) { "Identificador de recordatorio inválido" }
             require(r.id > 0 && reminderIds.add(r.id)) { "Identificador de recordatorio inválido" }
             require(r.title.length <= MAX_NAME && r.hour in 0..23 && r.minute in 0..59 && r.daysOfWeek.all { it in 1..7 }) { "Recordatorio inválido" }
         }

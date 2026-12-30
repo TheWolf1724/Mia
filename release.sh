@@ -10,6 +10,11 @@ key=${MIA_UPDATE_KEY:-$HOME/Documents/MIA-firma/update-ec.pem}
 [ -z "$(git status --porcelain)" ] || { echo "Hay cambios sin commitear." >&2; exit 1; }
 ./build.sh test :app:assembleRelease
 IFS=. read -r major minor patch <<<"$version"
+# La firma debe ser la de siempre: con otra, nadie podría actualizar. La huella del certificado es pública.
+cert=2423cc1c29975f8d7a644fa54abb61fbc775e75a6c5edb2c44ecc6618e4016b2
+apksigner="$(ls -d "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/* | sort -V | tail -1)/apksigner"
+"$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep -q "SHA-256 digest: $cert" ||
+  { echo "El APK no está firmado con la clave de siempre." >&2; exit 1; }
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 cp app/build/outputs/apk/release/app-release.apk "$out/MIA-$version.apk"
 printf 'versionName=%s\nversionCode=%d\nsha256=%s\nsize=%s\nnotes=%s\n' "$version" $((major * 10000 + minor * 100 + patch)) \

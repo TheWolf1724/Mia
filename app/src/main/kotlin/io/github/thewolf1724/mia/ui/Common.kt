@@ -1,5 +1,13 @@
 package io.github.thewolf1724.mia.ui
 
+import androidx.lifecycle.Lifecycle
+import android.os.Build
+import android.app.KeyguardManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.fragment.app.FragmentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.Composable
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
@@ -83,6 +91,33 @@ object Session {
         } catch (e: Exception) { // ActivityNotFoundException en móviles sin selector de documentos
             pickerSince = 0L
             context.toast("No hay ninguna app para elegir archivos")
+        }
+    }
+}
+
+/**
+ * Con el bloqueo activado, las acciones que sacan o destruyen datos vuelven a pedir la identidad: así no basta
+ * con encontrar MIA ya abierta.
+ */
+@Composable
+fun rememberReauth(): (String, () -> Unit) -> Unit {
+    val context = LocalContext.current
+    val settings by rememberRepo().settings.collectAsStateWithLifecycle(null)
+    return { title, action ->
+        val activity = context as? FragmentActivity
+        // Solo se omite si el móvil no tiene ningún bloqueo; un fallo pasajero del lector no abre nada.
+        if (settings?.lockEnabled == false || !context.getSystemService(KeyguardManager::class.java).isDeviceSecure) action()
+        else if (activity != null) {
+            // Antes de Android 10 el PIN es otra pantalla y MIA no debe bloquearse por ella.
+            if (Build.VERSION.SDK_INT < 29) Session.openingPicker()
+            activity.authenticate(title, onError = {
+                Session.pickerSince = 0L
+                // Si se abandonó la app con el diálogo abierto, queda bloqueada.
+                if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) Session.unlocked = false
+            }) {
+                Session.pickerSince = 0L
+                action()
+            }
         }
     }
 }

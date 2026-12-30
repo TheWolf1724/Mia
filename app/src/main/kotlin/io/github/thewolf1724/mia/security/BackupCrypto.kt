@@ -40,7 +40,7 @@ object BackupCrypto {
     const val MIN_ITERATIONS = 100_000
     const val MAX_ITERATIONS = 10_000_000
     const val MAX_FILE_SIZE = 64 * 1024 * 1024
-    const val MAX_PLAIN_SIZE = 256 * 1024 * 1024
+    const val MAX_PLAIN_SIZE = 32 * 1024 * 1024
     const val MIN_PASSPHRASE_CHARS = 12
     const val MIN_PASSPHRASE_WORDS = 5
     private const val SALT = 16

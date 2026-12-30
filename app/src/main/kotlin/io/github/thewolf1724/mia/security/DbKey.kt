@@ -6,6 +6,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -38,7 +39,7 @@ object DbKey {
         val db = context.getDatabasePath(DB_NAME)
         if (file.exists()) {
             try {
-                return unwrap(file.readBytes())
+                return retrying { unwrap(file.readBytes()) }
             } catch (e: Exception) {
                 // Solo los fallos permanentes apartan los datos; un error transitorio del Keystore se propaga.
                 if (!isPermanentLoss(e)) throw e
@@ -51,9 +52,17 @@ object DbKey {
         }
         val raw = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val tmp = File(file.parentFile, "$FILE.tmp")
-        tmp.writeBytes(wrap(raw))
+        FileOutputStream(tmp).use { it.write(wrap(raw)); it.fd.sync() }
         if (!tmp.renameTo(file)) { tmp.delete(); throw IllegalStateException("No se pudo guardar la clave") }
         return raw
+    }
+
+    /** Algunos Keystore fallan de forma pasajera: se insiste antes de dar nada por perdido. */
+    private fun <T> retrying(block: () -> T): T {
+        repeat(2) {
+            try { return block() } catch (e: Exception) { Thread.sleep(250) }
+        }
+        return block()
     }
 
     private fun isPermanentLoss(e: Exception): Boolean =

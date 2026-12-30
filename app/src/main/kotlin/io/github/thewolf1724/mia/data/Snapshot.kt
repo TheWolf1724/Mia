@@ -174,6 +174,8 @@ internal object SnapshotStore {
         return if (snapshot == null) Stored.Unreadable else Stored.Valid(snapshot)
     }
 
+    fun exists(context: Context) = file(context).isFile
+
     /** Conserva una copia que no se puede leer en vez de escribir encima. */
     fun setAside(context: Context) {
         val file = file(context)
@@ -195,7 +197,7 @@ internal object SnapshotStore {
     fun checkedVersion(context: Context): String? = prefs(context).getString("checked", null)
     fun setChecked(context: Context, version: String) { prefs(context).edit().putString("checked", version).commit() }
     fun isStale(context: Context) = prefs(context).getBoolean("stale", false)
-    fun markStale(context: Context) { prefs(context).edit().putBoolean("stale", true).commit() }
+    fun markStale(context: Context) { if (!isStale(context)) prefs(context).edit().putBoolean("stale", true).commit() }
 
     fun delete(context: Context) {
         listOf(FILE, "$FILE.tmp", "$FILE.bad").forEach { File(context.noBackupFilesDir, it).delete() }

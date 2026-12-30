@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.room.withTransaction
 import io.github.thewolf1724.mia.BuildConfig
+import io.github.thewolf1724.mia.reminders.Reminders
 import io.github.thewolf1724.mia.core.Category
 import io.github.thewolf1724.mia.core.CustomReminder
 import io.github.thewolf1724.mia.core.Entry
@@ -53,13 +54,14 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
         // La apertura (Keystore + SQLCipher) nunca bloquea el hilo principal.
         scope.launch {
             try {
-                lock.withLock {
+                val mustCopy = lock.withLock {
                     val db = openOrRebuild()
                     // Antes de que nadie escriba: comprobar que la actualización no se ha dejado nada.
-                    guard(db)
-                    dbState.value = db
+                    guard(db).also { dbState.value = db }
                 }
                 ready.complete(Unit)
+                // Con la app ya disponible: un receptor de alarma no debe esperar a la copia.
+                if (mustCopy) saveSnapshot()
             } catch (e: Throwable) {
                 ready.completeExceptionally(e)
             }
@@ -128,8 +130,16 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
     @Volatile private var snapshotAllowed = false
     private var snapshotJob: Job? = null
 
-    private suspend fun guard(db: MiaDatabase) {
+    /** Restaura si hace falta. Devuelve si hay que escribir la copia. */
+    private suspend fun guard(db: MiaDatabase): Boolean {
         try {
+            // Arranque normal: ya comprobado, sin cambios pendientes y con la base en uso. No hay nada que leer.
+            if (SnapshotStore.checkedVersion(app) == BuildConfig.VERSION_NAME && !SnapshotStore.isStale(app) &&
+                SnapshotStore.exists(app) && SettingsCodec.decode(db.dao().settings().associate { it.key to it.value }).onboardingDone
+            ) {
+                snapshotAllowed = true
+                return false
+            }
             var now = readAll(db)
             when (val stored = SnapshotStore.read(app)) {
                 is Stored.Valid -> {
@@ -141,17 +151,17 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
                     }
                 }
                 // Con la base vacía no se toca: quizá en el siguiente arranque sí se pueda leer.
-                Stored.Unreadable -> if (now.isBlank()) return else SnapshotStore.setAside(app)
+                Stored.Unreadable -> if (now.isBlank()) return false else SnapshotStore.setAside(app)
                 Stored.Absent -> Unit
             }
             // Antes de escribir: aunque falle la escritura, esta versión no vuelve a comparar.
             SnapshotStore.setChecked(app, BuildConfig.VERSION_NAME)
             snapshotAllowed = true
-            if (!now.isBlank()) SnapshotStore.write(app, BuildConfig.VERSION_NAME, now)
+            return !now.isBlank()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            // Nunca impide abrir la app.
+            return false // nunca impide abrir la app
         }
     }
 
@@ -195,8 +205,8 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
             data.entries.chunked(500).forEach { dao.putEntries(it.map { e -> e.toRow() }) }
             data.periodDays.chunked(500).forEach { dao.addPeriodDays(it.map { d -> PeriodDayRow(d.toEpochDay()) }) }
             dao.putReminders(data.reminders.map { it.toRow() })
+            seed(db) // copias de versiones anteriores: completar el catálogo
         }
-        seed(db) // copias de versiones anteriores: completar el catálogo
     }
 
     private fun <T> live(query: (MiaDao) -> Flow<T>): Flow<T> =
@@ -281,6 +291,19 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
                     writeSettings(dao) { it.copy(periodFromFlow = it.periodFromFlow + entry.date) }
                 }
             } else if (category.key == Keys.FLOW) dropFlowMark(dao, entry.date)
+        }
+    }
+
+    override suspend fun addToCounter(date: LocalDate, categoryId: Long, delta: Double): Unit = withDb { db ->
+        checkDate(date)
+        require(delta.isFinite())
+        db.withTransaction {
+            val dao = db.dao()
+            val day = date.toEpochDay()
+            val current = dao.allEntries().firstOrNull { it.date == day && it.categoryId == categoryId }?.value ?: 0.0
+            val next = Math.round((current + delta) * 100.0) / 100.0
+            require(kotlin.math.abs(next) <= 1_000_000) { "Valor inválido" }
+            if (next <= 0) dao.deleteEntry(day, categoryId, 0L) else dao.putEntry(Entry(date, categoryId, value = next).toRow())
         }
     }
 
@@ -376,8 +399,10 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
     override suspend fun wipeAll(): Unit = withContext(Dispatchers.IO) {
         ready.await()
         lock.withLock {
-            dbState.value?.close()
-            dbState.value = null
+            val old = dbState.value
+            val updateCheck = old?.let { runCatching { SettingsCodec.decode(it.dao().settings().associate { r -> r.key to r.value }).updateCheck }.getOrNull() }
+            dbState.value = null // antes de cerrar: que ninguna consulta nueva use la base cerrada
+            old?.close()
             // «Borrar todo» incluye la copia automática y su clave.
             snapshotJob?.cancel()
             SnapshotStore.delete(app)
@@ -385,7 +410,10 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
             DbKey.dbFiles(app).forEach { it.delete() }
             DbKey.destroy(app) // borrado criptográfico (SEC-STO-08)
             KeyLoss.dismiss(app)
-            dbState.value = open() // base nueva y vacía, con el catálogo preconfigurado
+            Reminders.forget(app)
+            val db = open() // base nueva y vacía, con el catálogo preconfigurado
+            if (updateCheck == false) db.withTransaction { writeSettings(db.dao()) { it.copy(updateCheck = false) } }
+            dbState.value = db
         }
     }
 

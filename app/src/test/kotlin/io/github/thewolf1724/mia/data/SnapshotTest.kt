@@ -71,6 +71,11 @@ class SnapshotTest {
         assertEquals(data, mergeSnapshot(data, clash))
     }
 
+    @Test fun hugeIdentifiersAreRejected() {
+        val bad = data.copy(categories = listOf(category.copy(id = Long.MAX_VALUE)), entries = emptyList())
+        assertTrue(runCatching { BackupCodec.validate(bad) }.isFailure)
+    }
+
     @Test fun mergeKeepsWhatWasAddedLater() {
         val now = data.copy(entries = listOf(Entry(d(5), 1)), periodDays = setOf(d(9)),
             settings = SettingsCodec.encode(Settings(onboardingDone = true)))

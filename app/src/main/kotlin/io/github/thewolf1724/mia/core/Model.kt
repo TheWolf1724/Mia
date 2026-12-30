@@ -78,6 +78,8 @@ interface MiaRepository {
     /** Inserta o sustituye la entrada (date, categoryId, optionId). */
     suspend fun saveEntry(entry: Entry)
     suspend fun removeEntry(date: LocalDate, categoryId: Long, optionId: Long?)
+    /** Suma [delta] al contador del día sin perder pulsaciones seguidas. */
+    suspend fun addToCounter(date: LocalDate, categoryId: Long, delta: Double)
     /** id = 0 crea; devuelve el id. */
     suspend fun saveCategory(category: Category): Long
     suspend fun saveOption(option: Option): Long

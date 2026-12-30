@@ -37,3 +37,4 @@ analisis-local/
 
 # Token de GitHub: solo local, NUNCA se sube
 .env.github
+.kotlin/

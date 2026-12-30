@@ -396,8 +396,8 @@ private fun AboutEstimate(f: Forecast) {
                 Text(f.explanation, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val facts = listOfNotNull(
                     "Ciclos usados: ${f.cyclesUsed}",
-                    f.averageCycle?.let { "Ciclo medio: ${it.clean()} días" },
-                    f.variability?.let { "Variabilidad: ±${it.clean()} días" },
+                    f.averageCycle?.let { "Ciclo estimado: ${it.clean()} días" },
+                    f.variability?.let { "Variabilidad estimada: ±${it.clean()} días" },
                     f.upcoming.firstOrNull()?.let { "Margen del 95 %: ${it.range95.from.short()} – ${it.range95.to.short()}" },
                 )
                 facts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }

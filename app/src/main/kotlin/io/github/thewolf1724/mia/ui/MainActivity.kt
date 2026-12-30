@@ -1,5 +1,7 @@
 package io.github.thewolf1724.mia.ui
 
+import android.content.Intent
+import android.content.Context
 import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock

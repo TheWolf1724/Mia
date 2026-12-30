@@ -135,8 +135,8 @@ fun Onboarding() {
     var reached by rememberSaveable { mutableIntStateOf(0) }
     var mode by rememberSaveable { mutableStateOf(Mode.CYCLE) }
     var lastStart by rememberSaveable { mutableStateOf<Long?>(null) }
-    var duration by rememberSaveable { mutableStateOf<Int?>(5) }
-    var cycle by rememberSaveable { mutableStateOf<Int?>(28) }
+    var duration by rememberSaveable { mutableStateOf<Int?>(null) }
+    var cycle by rememberSaveable { mutableStateOf<Int?>(null) }
     val step = steps[index]
     BackHandler(index > 0) { index-- }
     fun go(to: Int) { index = to.coerceIn(steps.indices); reached = maxOf(reached, index) }
@@ -151,7 +151,7 @@ fun Onboarding() {
         context.write {
             if (start != null) {
                 val today = LocalDate.now()
-                (0 until (length ?: 5)).map { start.plusDays(it.toLong()) }
+                (0 until (length ?: 1)).map { start.plusDays(it.toLong()) }
                     .filter { !it.isAfter(today) }.forEach { setPeriodDay(it, true) }
             }
             updateSettings { it.copy(onboardingDone = true, mode = chosenMode, typicalPeriod = length, typicalCycle = typicalCycle) }
@@ -193,11 +193,11 @@ fun Onboarding() {
                     }
                     Step.DURATION -> {
                         Question("¿Cuántos días suele durar tu regla?", "Una aproximación vale. MIA irá aprendiendo de lo que registres.")
-                        BigStepper(duration, 1..14, 5, "días") { duration = it }
+                        BigStepper(duration, 1..14, 4, "días") { duration = it }
                     }
                     Step.CYCLE -> {
-                        Question("¿Y tu ciclo completo?", "Desde el primer día de una regla hasta el día antes de la siguiente. Lo habitual es entre 21 y 35 días.")
-                        BigStepper(cycle, 15..90, 28, "días") { cycle = it }
+                        Question("¿Y tu ciclo completo?", "Desde el primer día de una regla hasta el día antes de la siguiente. En adultas lo habitual es entre 24 y 38 días (FIGO).")
+                        BigStepper(cycle, 15..90, 29, "días") { cycle = it }
                     }
                     Step.NOTIFICATIONS -> PermissionPage(
                         Icons.Rounded.Notifications, "¿Te avisamos?", notifications,
@@ -329,7 +329,7 @@ private fun LastPeriod(value: Long?, onPick: (Long?) -> Unit) {
 private fun BigStepper(value: Int?, range: IntRange, start: Int, unit: String, onChange: (Int?) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Stepper(
-            value?.let { "$it $unit" } ?: "No lo sé", "Duración", big = true,
+            value?.let { "$it $unit" } ?: "Sin indicar", "Duración", big = true,
             canMinus = value == null || value > range.first, canPlus = value == null || value < range.last,
             onMinus = { onChange(((value ?: start) - 1).coerceIn(range)) },
             onPlus = { onChange(if (value == null) start else (value + 1).coerceIn(range)) },

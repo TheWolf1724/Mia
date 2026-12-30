@@ -1,5 +1,12 @@
 package io.github.thewolf1724.mia.ui
 
+import kotlinx.coroutines.delay
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -377,26 +384,21 @@ fun AddOptionDialog(category: Category, onDismiss: () -> Unit) {
 private fun NumberField(date: LocalDate, category: Category, stored: Double?) {
     val context = LocalContext.current
     // remember (no rememberSaveable): los datos de salud no van al estado guardado de la actividad; se releen de la base.
-    var text by remember { mutableStateOf(stored?.clean().orEmpty()) }
-    val limits = when (category.key) {
-        Keys.TEMPERATURE -> 34.0..42.0
-        Keys.WEIGHT -> 20.0..400.0
-        else -> -1_000_000.0..1_000_000.0
+    var text by rememberDraft(stored?.clean().orEmpty()) { new ->
+        val v = new.replace(',', '.').toDoubleOrNull()
+        context.write {
+            if (new.isBlank()) removeEntry(date, category.id, null)
+            else if (v != null && v in category.limits()) saveEntry(Entry(date, category.id, value = v))
+        }
     }
+    val limits = category.limits()
     val (step, start) = when (category.key) {
         Keys.TEMPERATURE -> 0.05 to 36.5
         Keys.WEIGHT -> 0.1 to 60.0
         "sleep_hours" -> 0.5 to 8.0
         else -> 1.0 to 0.0
     }
-    fun commit(new: String) {
-        text = new.take(10)
-        val v = text.replace(',', '.').toDoubleOrNull()
-        context.write {
-            if (text.isBlank()) removeEntry(date, category.id, null)
-            else if (v != null && v in limits) saveEntry(Entry(date, category.id, value = v))
-        }
-    }
+    fun commit(new: String) { text = new.take(10) }
     fun bump(sign: Int) {
         val current = text.replace(',', '.').toDoubleOrNull() ?: (start - sign * step)
         val next = Math.round((current + sign * step) * 100.0) / 100.0
@@ -417,16 +419,48 @@ private fun NumberField(date: LocalDate, category: Category, stored: Double?) {
     }
 }
 
+private fun Category.limits() = when (key) {
+    Keys.TEMPERATURE -> 34.0..42.0
+    Keys.WEIGHT -> 20.0..400.0
+    else -> -1_000_000.0..1_000_000.0
+}
+
+/**
+ * Texto que se edita en pantalla: se guarda al dejar de teclear, al salir de la pantalla y al pausar la app.
+ * Mientras no haya nada pendiente refleja lo guardado.
+ */
+@Composable
+private fun rememberDraft(stored: String, save: (String) -> Unit): MutableState<String> {
+    val draft = remember { mutableStateOf<String?>(null) }
+    val saved = remember { mutableStateOf<String?>(null) }
+    val latestSave by rememberUpdatedState(save)
+    fun flush() {
+        val d = draft.value ?: return
+        if (d != saved.value) { saved.value = d; latestSave(d) }
+    }
+    LaunchedEffect(draft.value) { delay(400); flush() }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { flush() }
+    DisposableEffect(Unit) { onDispose { flush() } }
+    val current by rememberUpdatedState(stored)
+    return remember {
+        object : MutableState<String> {
+            override var value: String
+                get() = draft.value ?: current
+                set(v) { draft.value = v }
+            override fun component1() = value
+            override fun component2(): (String) -> Unit = { value = it }
+        }
+    }
+}
+
 @Composable
 private fun Counter(date: LocalDate, category: Category, value: Double) {
     val context = LocalContext.current
     val step = when (category.unit.lowercase()) { "ml" -> 250.0; "l" -> 0.25; else -> 1.0 }
-    fun set(v: Double) = context.write {
-        if (v <= 0) removeEntry(date, category.id, null) else saveEntry(Entry(date, category.id, value = v))
-    }
+    fun add(delta: Double) = context.write { addToCounter(date, category.id, delta) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Stepper("${value.clean()} ${category.unit}".trim(), category.name, canMinus = value > 0, big = true,
-            onMinus = { set(value - step) }, onPlus = { set(value + step) })
+            onMinus = { add(-step) }, onPlus = { add(step) })
         if (step == 1.0 && value in 1.0..12.0) Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             repeat(value.toInt()) { Icon(category.icon, null, Modifier.size(18.dp), MaterialTheme.colorScheme.primary) }
         }
@@ -436,16 +470,13 @@ private fun Counter(date: LocalDate, category: Category, value: Double) {
 @Composable
 private fun Note(date: LocalDate, category: Category, stored: String) {
     val context = LocalContext.current
-    var text by remember { mutableStateOf(stored) }
+    var text by rememberDraft(stored) { new ->
+        context.write(reschedule = false) {
+            if (new.isBlank()) removeEntry(date, category.id, null) else saveEntry(Entry(date, category.id, text = new))
+        }
+    }
     OutlinedTextField(
-        text,
-        { new ->
-            text = new.take(2000)
-            val saved = text
-            context.write(reschedule = false) {
-                if (saved.isBlank()) removeEntry(date, category.id, null) else saveEntry(Entry(date, category.id, text = saved))
-            }
-        },
+        text, { text = it.take(2000) },
         Modifier.fillMaxWidth(), minLines = 3, placeholder = { Text("Escribe lo que quieras") }, shape = MaterialTheme.shapes.medium,
     )
 }

@@ -1,5 +1,6 @@
 package io.github.thewolf1724.mia.reminders
 
+import kotlinx.coroutines.flow.first
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -21,7 +22,8 @@ class AlarmReceiver : BroadcastReceiver() {
         }
         // SEC-AUTH-05: con el bloqueo de MIA activado, los avisos siempre son discretos.
         val discreet = s.settings.discreetNotifications || s.settings.lockEnabled
-        alerts.forEach { Notifications.show(context, it, discreet) }
+        // Sus botones escriben datos: con el bloqueo de MIA hay que entrar en la app.
+        alerts.forEach { Notifications.show(context, it, discreet, actions = !s.settings.lockEnabled) }
         Reminders.update(context)
     }
 }
@@ -32,6 +34,11 @@ class ActionReceiver : BroadcastReceiver() {
         val today = LocalDate.now()
         // El día al que se refería el aviso, aunque se responda más tarde.
         val asked = intent.getLongExtra(EXTRA_DATE, today.toEpochDay()).let(LocalDate::ofEpochDay)
+        // Un aviso mostrado antes de activar el bloqueo conserva sus botones: ya no escriben.
+        if (repo.settings.first().lockEnabled) {
+            Notifications.cancelPeriod(context)
+            return@async
+        }
         when (intent.action) {
             YES -> repo.setPeriodDay(asked, true)
             NOT_YET -> repo.updateSettings { it.copy(periodSnoozedUntil = maxOf(asked, it.periodSnoozedUntil ?: asked)) }

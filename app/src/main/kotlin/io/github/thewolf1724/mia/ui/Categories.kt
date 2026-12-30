@@ -23,6 +23,7 @@ import io.github.thewolf1724.mia.core.*
 
 @Composable
 fun CategoriesScreen(onBack: () -> Unit) {
+    val reauth = rememberReauth()
     val context = LocalContext.current
     val repo = rememberRepo()
     val categories by repo.categories.collectAsStateWithLifecycle(emptyList())
@@ -127,12 +128,12 @@ fun CategoriesScreen(onBack: () -> Unit) {
     }
     deleteCategory?.let { c ->
         ConfirmDialog("¿Borrar «${c.name}»?", "Se borrarán también todos sus registros.", "Borrar", { deleteCategory = null }) {
-            context.write { deleteCategory(c.id) }
+            reauth("Borrar «${c.name}» y sus registros") { context.write { deleteCategory(c.id) } }
         }
     }
     deleteOption?.let { o ->
         ConfirmDialog("¿Borrar «${o.name}»?", "Se borrarán también sus registros.", "Borrar", { deleteOption = null }) {
-            context.write { deleteOption(o.id) }
+            reauth("Borrar «${o.name}» y sus registros") { context.write { deleteOption(o.id) } }
         }
     }
 }

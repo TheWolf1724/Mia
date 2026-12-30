@@ -20,6 +20,11 @@ android {
         targetSdk = 35
         versionCode = major * 10000 + minor * 100 + patch
         versionName = versionText
+        // Solo procesadores de móvil (ahorra ~12 MB). Para el emulador: ./build.sh -Pemulador :app:assembleRelease
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            if (project.hasProperty("emulador")) abiFilters += "x86_64"
+        }
     }
     signingConfigs {
         if (keys.isNotEmpty()) create("release") {

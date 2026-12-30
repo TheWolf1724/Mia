@@ -53,4 +53,15 @@ data class Forecast(
     /** Avisos informativos en español (nunca diagnósticos). */
     val notices: List<String>,
     val forgotten: Forgotten? = null,
+    /** Próxima regla contada desde una ovulación medida (LH o temperatura) en el ciclo en curso. */
+    val confirmedNext: ConfirmedNext? = null,
+    /** Fase lútea usada (aprendida de la persona cuando hay mediciones). */
+    val lutealDays: Int? = null,
+    /** Cómo se han cumplido las previsiones anteriores de esta persona. */
+    val track: TrackRecord? = null,
 )
+
+data class ConfirmedNext(val date: LocalDate, val marginEnd: LocalDate)
+
+/** [cycles] previsiones rehechas; [medianError] en días; [inside] cuántas cayeron dentro del margen. */
+data class TrackRecord(val cycles: Int, val medianError: Double, val inside: Int)

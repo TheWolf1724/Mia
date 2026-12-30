@@ -49,19 +49,23 @@ fun buildOutlook(input: EngineInput, today: LocalDate): Outlook {
         ?: return Outlook(current.copy(daysLate = 0), null, 0)
     val baseDay = minOf(last.end, today)
     val base = CyclePredictor.predict(input, baseDay).upcoming.firstOrNull()?.takeIf { current.upcoming.isNotEmpty() }
-    val expected = base?.periodStart
+    val measured = current.confirmedNext
+    val expected = base?.periodStart?.let { measured?.date ?: it }
         ?: return Outlook(current.copy(daysLate = 0), null, 0)
     val late = ChronoUnit.DAYS.between(expected, today).toInt().coerceAtLeast(0)
     val aligned = if (late == 0 && current.upcoming.isNotEmpty()) {
         val next = current.upcoming.first()
         val length = ChronoUnit.DAYS.between(next.periodStart, next.periodEnd)
+        val shift = ChronoUnit.DAYS.between(next.periodStart, expected)
         val fixed = next.copy(
             periodStart = expected,
+            ovulation = next.ovulation?.plusDays(shift),
+            fertile = next.fertile?.let { DateRange(it.from.plusDays(shift), it.to.plusDays(shift)) },
             periodEnd = expected.plusDays(length),
             range80 = DateRange(minOf(next.range80.from, expected), maxOf(next.range80.to, expected)),
             range95 = DateRange(minOf(next.range95.from, expected), maxOf(next.range95.to, expected)),
         )
         current.copy(upcoming = listOf(fixed) + current.upcoming.drop(1), daysLate = 0)
     } else current.copy(daysLate = late)
-    return Outlook(aligned, expected, late, withinMargin = late > 0 && !today.isAfter(base.range80.to))
+    return Outlook(aligned, expected, late, withinMargin = late > 0 && !today.isAfter(measured?.marginEnd ?: base.range80.to))
 }

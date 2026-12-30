@@ -1,6 +1,23 @@
 # Changelog
 Formato: Keep a Changelog. Versionado: SemVer.
 
+## [0.6.0] - 2026-12-30
+### Corregido
+- La bienvenida ya no guarda duraciones de regla o ciclo que no hayas indicado.
+- Un test de ovulación muy temprano o repetido ya no desplaza las fechas, y uno tardío no oculta un retraso.
+- Los contadores ya no pierden pulsaciones rápidas; las notas y los números se guardan al terminar de escribir.
+- «Borrar todo» quita también avisos visibles y alarmas, y respeta la búsqueda de actualizaciones desactivada.
+### Seguridad
+- Con bloqueo: se vuelve a pedir identidad para exportar, importar, sacar el informe o borrar; los avisos no
+  tienen botones; apagar la pantalla bloquea.
+- Límites más estrictos al importar copias; la clave de la base se guarda de forma duradera.
+### Cambiado
+- APK más pequeño y arranque con menos trabajo.
+- Ovulación estimada un día antes (corregida la fase lútea de referencia) y regla de referencia de 4 días.
+- Con test de LH o temperatura, la próxima regla se cuenta desde la ovulación; el test de hoy ya cuenta.
+- El margen se ajusta a tus aciertos y fallos anteriores y se muestra cuánto se ha desviado MIA.
+- Análisis e informe muestran solo medias de lo registrado.
+
 ## [0.5.0] - 2026-12-30
 ### Corregido
 - La copia de seguridad dejaba de poder crearse con unos 180 días de flujo anotados.

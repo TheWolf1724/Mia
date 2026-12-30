@@ -125,6 +125,14 @@ object Reminders {
         }
     }
 
+    /** «Borrar todo»: fuera avisos visibles, alarmas y lo anotado sobre ellos. */
+    internal fun forget(context: Context) {
+        context.getSystemService(android.app.NotificationManager::class.java).cancelAll()
+        alarms(context).cancel(alarmIntent(context, ACTION_NEXT, null))
+        cancelLater(context)
+        prefs(context).edit().clear().apply()
+    }
+
     internal fun markHandled(context: Context, at: LocalDateTime) =
         prefs(context).edit().putString(HANDLED, at.toString()).apply()
 

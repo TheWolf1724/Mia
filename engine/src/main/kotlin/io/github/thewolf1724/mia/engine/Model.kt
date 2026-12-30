@@ -5,7 +5,7 @@ import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 import kotlin.math.ln
 
-internal const val ALGO_VERSION = "0.2.0"
+internal const val ALGO_VERSION = "0.3.0"
 
 /** Calidad de un ciclo cerrado (diseño §2 y §5). */
 internal enum class Quality(val q: Double) {
@@ -117,6 +117,9 @@ internal object LengthModel {
 internal enum class OvulationSource { CALENDAR, TEMPERATURE, LH, LH_TEMPERATURE }
 
 internal object Ovulation {
+    /** Días desde el inicio de la regla (el día 1 es 0). */
+    private const val EARLIEST = 7
+
     /** Regla «3 sobre 6»: índice del primer día alto o null (§7.2). */
     fun threeOverSix(temps: List<Double?>): Int? {
         for (i in 6 until temps.size - 2) {
@@ -137,12 +140,17 @@ internal object Ovulation {
         val n = ChronoUnit.DAYS.between(from, toExclusive).toInt()
         if (n <= 0) return null
         val series = (0 until n).map { temps[from.plusDays(it.toLong())] }
-        val tb = threeOverSix(series)?.let { from.plusDays(it - 1L) }
-        val lhDay = lh.filter { !it.isBefore(from) && it.isBefore(toExclusive) }.minOrNull()?.plusDays(1)
+        // Antes del día 8 no se admite como ovulación (decisión de diseño: suele ser un error de lectura).
+        val tb = threeOverSix(series)?.let { from.plusDays(it - 1L) }?.takeIf { ChronoUnit.DAYS.between(from, it) >= EARLIEST }
+        // Con varios positivos cuenta el primer día del último grupo seguido.
+        val tests = lh.filter { ChronoUnit.DAYS.between(from, it) >= EARLIEST - 1 && it.isBefore(toExclusive) }.sorted()
+        var surge = tests.lastOrNull()
+        for (test in tests.asReversed()) if (ChronoUnit.DAYS.between(test, surge) <= 2) surge = test
+        val lhDay = surge?.plusDays(1)
         return when {
             tb != null && lhDay != null && abs(ChronoUnit.DAYS.between(tb, lhDay)) <= 1 -> lhDay to OvulationSource.LH_TEMPERATURE
             tb != null -> tb to OvulationSource.TEMPERATURE
-            lhDay != null && lhDay.isBefore(toExclusive) -> lhDay to OvulationSource.LH
+            lhDay != null -> lhDay to OvulationSource.LH
             else -> null
         }
     }

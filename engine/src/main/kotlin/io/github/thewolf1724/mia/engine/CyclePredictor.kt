@@ -4,6 +4,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -16,6 +17,9 @@ import kotlin.math.sqrt
 object CyclePredictor {
     /** Número de ciclos futuros que se devuelven en [Forecast.upcoming]. */
     const val HORIZON = 13
+    private const val TARGET_MISS = 0.2
+    private const val ADAPT = 0.02
+    private const val REPLAY = 24
 
     internal const val DISCLAIMER =
         "La ventana fértil es una estimación estadística. No uses MIA para evitar o buscar un embarazo sin consejo profesional."
@@ -23,7 +27,64 @@ object CyclePredictor {
     private val ES = Locale.forLanguageTag("es-ES")
     private val DAY = DateTimeFormatter.ofPattern("d 'de' MMMM", ES)
 
+    /**
+     * Ancho del margen ajustado a cada persona: se rehacen en orden las previsiones pasadas y, tras cada fallo, el
+     * margen se abre un poco (y se cierra tras cada acierto). Inferencia conforme adaptativa, Gibbs y Candès 2021.
+     */
     fun predict(input: EngineInput, today: LocalDate): Forecast {
+        val starts = sanitize(input.periods, today, mutableListOf())
+        var alpha = TARGET_MISS
+        val errors = ArrayList<Int>()
+        var inside = 0
+        val lengths = starts.zipWithNext { a, b -> days(a.start, b.start) }
+        val labels = LengthModel.label(
+            lengths, priorFor(input, today), halfLifeFor(input.mode),
+            lengths.indices.filter { starts[it].start in input.confirmedLong }.toSet(),
+        ).labels
+        for (i in maxOf(2, starts.size - REPLAY) until starts.size) {
+            val previous = starts[i - 1]
+            val actual = starts[i].start
+            // Un hueco o un olvido no dicen nada sobre el margen.
+            if (labels[i - 1].q <= 0 || days(previous.start, actual) > 90) continue
+            val asOf = minOf(previous.end, actual.minusDays(1))
+            val past = input.copy(
+                periods = starts.subList(0, i),
+                temperatures = input.temperatures.filterKeys { !it.isAfter(asOf) },
+                lhPositive = input.lhPositive.filterTo(HashSet()) { !it.isAfter(asOf) },
+            )
+            val next = forecast(past, asOf, alpha, 1).upcoming.firstOrNull() ?: continue
+            errors += abs(days(next.periodStart, actual))
+            val hit = actual in next.range80
+            if (hit) inside++
+            alpha = (alpha + ADAPT * (TARGET_MISS - if (hit) 0.0 else 1.0)).coerceIn(0.05, 0.30)
+        }
+        val track = errors.sorted().takeIf { it.size >= 3 }
+            ?.let { TrackRecord(it.size, (it[(it.size - 1) / 2] + it[it.size / 2]) / 2.0, inside) }
+        val result = forecast(input, today, alpha, HORIZON)
+        if (track == null) return result
+        return result.copy(
+            track = track,
+            explanation = result.explanation + " En tus últimos ${track.cycles} ciclos, MIA habría acertado la regla con " +
+                "${fmt(track.medianError)} días de desviación (mediana).",
+        )
+    }
+
+    private fun ageOf(input: EngineInput, today: LocalDate) = input.birthYear?.let { today.year - it }?.takeIf { it in 8..70 }
+
+    private fun halfLifeFor(mode: Mode) = if (mode == Mode.PERIMENOPAUSE || mode == Mode.POSTPARTUM) 6.0 else 12.0
+
+    private fun priorFor(input: EngineInput, today: LocalDate): Nig {
+        val age = ageOf(input, today)
+        val teen = age != null && age < 16
+        return LengthModel.prior(
+            mu0 = input.typicalCycle?.coerceIn(18, 90)?.toDouble()
+                ?: when { teen -> 30.0; age != null && age >= 40 -> 28.0; else -> 29.0 },
+            kappa0 = if (input.typicalCycle != null) 1.0 else 0.6,
+            alpha0 = if (input.mode == Mode.PERIMENOPAUSE || teen) 2.0 else 3.0,
+        )
+    }
+
+    private fun forecast(input: EngineInput, today: LocalDate, alpha: Double, horizon: Int): Forecast {
         val notices = mutableListOf<String>()
         val periods = sanitize(input.periods, today, notices)
         val starts = periods.map { it.start }
@@ -33,13 +94,8 @@ object CyclePredictor {
         val teen = age != null && age < 16
 
         // ---- Longitud de ciclo (§4, §5) ----
-        val prior = LengthModel.prior(
-            mu0 = input.typicalCycle?.coerceIn(18, 90)?.toDouble()
-                ?: when { teen -> 30.0; age != null && age >= 40 -> 28.0; else -> 29.0 },
-            kappa0 = if (input.typicalCycle != null) 1.0 else 0.6,
-            alpha0 = if (peri || teen) 2.0 else 3.0,
-        )
-        val baseH = if (peri || mode == Mode.POSTPARTUM) 6.0 else 12.0
+        val prior = priorFor(input, today)
+        val baseH = halfLifeFor(mode)
         val lengths = starts.zipWithNext { a, b -> days(a, b) }
         val confirmed = lengths.indices.filter { starts[it] in input.confirmedLong }.toSet()
         val labeling = LengthModel.label(lengths, prior, baseH, confirmed)
@@ -53,7 +109,7 @@ object CyclePredictor {
         val closed = periods.filter { it.end.isBefore(today) }
         val durations = closed.map { days(it.start, it.end) + 1 }.filter { it in 2..15 }
         val durPost = posterior(
-            Nig(input.typicalPeriod?.coerceIn(1, 12)?.toDouble() ?: 5.0, 1.0, 3.0, 4.0),
+            Nig(input.typicalPeriod?.coerceIn(1, 12)?.toDouble() ?: 4.0, 1.0, 3.0, 4.0),
             durations.map { it.toDouble() },
             durations.indices.map { recencyWeight(durations.size - 1 - it, 12.0) },
         )
@@ -67,7 +123,7 @@ object CyclePredictor {
             if (f in 7..20) luteal += f.toDouble()
         }
         val lutPost = posterior(
-            Nig(input.lutealLength?.coerceIn(8, 18)?.toDouble() ?: 12.4, 1.0, 3.0, 8.0),
+            Nig(input.lutealLength?.coerceIn(8, 18)?.toDouble() ?: 13.4, 1.0, 3.0, 8.0),
             luteal, luteal.indices.map { recencyWeight(luteal.size - 1 - it, 12.0) },
         )
         val lutealDays = lutPost.mu.roundToInt()
@@ -97,7 +153,7 @@ object CyclePredictor {
                 true
             }
             Mode.HORMONAL_CONTRACEPTION -> {
-                notices += "Con anticoncepción hormonal no se calcula ovulación ni ventana fértil: los sangrados por deprivación no son ciclos ovulatorios."
+                notices += "Con anticoncepción hormonal MIA no calcula ovulación ni ventana fértil: el método puede alterar el sangrado y la ovulación."
                 true
             }
             else -> false
@@ -112,34 +168,51 @@ object CyclePredictor {
         // ---- Próximo inicio, ciclo en curso y retraso (§4.4) ----
         val d = days(lastStart, today)
         val t = post.predictive()
-        val expectedOffset = post.mu.roundToInt().coerceAtLeast(15)
+        val stale = d > maxOf(90.0, t.quantile(0.975))
+        if (stale) notices += "Hace mucho que no registras una regla: la ventana fértil está en pausa hasta que te pongas al día."
+        val calendarOvulation = (mode == Mode.CYCLE || mode == Mode.TRYING) && !stale
+        val detected = Ovulation.detect(lastStart, today.plusDays(1), input.temperatures, input.lhPositive)
+        // Pasada la fecha en que tocaba la regla, un positivo o una temperatura alta también pueden ser embarazo
+        // (el test de ovulación reacciona con la hCG): no se mueve la fecha ni se callan los avisos.
+        val doubtful = detected != null && !peri && days(lastStart, detected.first) > post.mu.roundToInt()
+        if (doubtful) notices += "Hay señales de ovulación posteriores a la fecha en que esperabas la regla. Puede ser una ovulación tardía o un embarazo: valora hacer un test de embarazo."
+        val currentConfirmed = detected.takeUnless { doubtful }
+        // Con la ovulación medida, la próxima regla se cuenta desde ella con la fase lútea personal, que varía
+        // menos que la folicular (Bull 2019). Antes del día 8 no se usa (decisión de diseño).
+        val measured = currentConfirmed?.takeIf { calendarOvulation || peri }?.first
+            ?.let { days(lastStart, it) }?.takeIf { it >= 8 }
+        val base = measured?.toDouble() ?: 0.0
+        val dist = if (measured != null) lutPost.predictive() else t
+        fun q(p: Double) = base + dist.quantile(p)
+        val expectedOffset = (if (measured != null) base + lutPost.mu else post.mu).roundToInt().coerceAtLeast(15)
         val daysLate = (d - expectedOffset).coerceAtLeast(0)
-        val truncated = d > t.quantile(0.10)
-        val center: Double
-        val lo80: Double; val hi80: Double; val lo95: Double; val hi95: Double
-        if (truncated) {
-            center = t.truncatedQuantile(d.toDouble(), 0.5)
-            lo80 = t.truncatedQuantile(d.toDouble(), 0.10); hi80 = t.truncatedQuantile(d.toDouble(), 0.90)
-            lo95 = t.truncatedQuantile(d.toDouble(), 0.025); hi95 = t.truncatedQuantile(d.toDouble(), 0.975)
-            if (d > t.quantile(0.975))
-                notices += "Tu regla lleva $daysLate días de retraso respecto a tu patrón habitual. Puede deberse a muchos motivos (estrés, viajes, enfermedad, embarazo…); consulta a un profesional si te preocupa."
-        } else {
-            center = post.mu
-            lo80 = t.quantile(0.10); hi80 = t.quantile(0.90); lo95 = t.quantile(0.025); hi95 = t.quantile(0.975)
+        val truncated = d - base > dist.quantile(0.10)
+        fun cond(p: Double) = if (truncated) base + dist.truncatedQuantile(d - base, p) else q(p)
+        val center = when {
+            truncated -> cond(0.5)
+            measured != null -> base + lutPost.mu
+            else -> post.mu
         }
+        // El ajuste se calibra sin ovulación medida: con ella no se aplica.
+        val miss = if (measured != null) TARGET_MISS else alpha
+        val tail95 = minOf(0.025, miss / 4)
+        val lo80 = cond(miss / 2); val hi80 = cond(1 - miss / 2)
+        val lo95 = cond(tail95); val hi95 = cond(1 - tail95)
+        if (truncated && d > q(0.975))
+            notices += "Tu regla lleva $daysLate días de retraso respecto a tu patrón habitual. Puede deberse a muchos motivos (estrés, embarazo, cambios de peso o de ejercicio…); consulta a un profesional si te preocupa."
         val firstOffset = maxOf(center.roundToInt(), d + 1)
 
         // Inicios de los ciclos futuros (k = 0 es el próximo). Uno más que HORIZON para calcular la última ovulación.
         val step = post.mu.coerceAtLeast(15.0)
         val offsets = ArrayList<Int>()
         val ranges80 = ArrayList<Pair<Int, Int>>(); val ranges95 = ArrayList<Pair<Int, Int>>()
-        for (k in 0..HORIZON) {
+        for (k in 0..horizon) {
             val pointOff: Int; var r80: Pair<Double, Double>; var r95: Pair<Double, Double>
             if (k == 0) {
                 pointOff = firstOffset; r80 = lo80 to hi80; r95 = lo95 to hi95
             } else {
                 pointOff = (center + k * step).roundToInt().coerceAtLeast(offsets.last() + 15)
-                if (!truncated) {
+                if (!truncated && measured == null) {
                     val s = post.sumPredictive(k + 1)
                     r80 = s.quantile(0.10) to s.quantile(0.90); r95 = s.quantile(0.025) to s.quantile(0.975)
                 } else {
@@ -158,11 +231,7 @@ object CyclePredictor {
         }
 
         // ---- Ovulación y ventana fértil (§7) ----
-        val stale = d > maxOf(90.0, t.quantile(0.975))
-        if (stale) notices += "Hace mucho que no registras una regla: la ventana fértil está en pausa hasta que te pongas al día."
-        val calendarOvulation = (mode == Mode.CYCLE || mode == Mode.TRYING) && !stale
-        val currentConfirmed = Ovulation.detect(lastStart, today.plusDays(1), input.temperatures, input.lhPositive)
-        val upcoming = (0 until HORIZON).map { k ->
+        val upcoming = (0 until horizon).map { k ->
             val start = lastStart.plusDays(offsets[k].toLong())
             val ov = if (calendarOvulation) lastStart.plusDays((offsets[k + 1] - lutealDays).toLong()) else null
             val fertile = ov?.let { o -> DateRange(maxOf(o.minusDays(5), start.plusDays(1)), o) }?.takeIf { !it.to.isBefore(it.from) }
@@ -206,7 +275,7 @@ object CyclePredictor {
             if (labeling.patternChangeAt >= 0 && lengths.size - 1 - labeling.patternChangeAt < 6)
                 sb.append("Se ha detectado un cambio de patrón y se da más peso a los ciclos recientes. ")
         }
-        sb.append("Intervalo del 80 %: ${lastStart.plusDays(ranges80[0].first.toLong()).format(DAY)} – ${lastStart.plusDays(ranges80[0].second.toLong()).format(DAY)}. ")
+        sb.append("Margen más probable: ${lastStart.plusDays(ranges80[0].first.toLong()).format(DAY)} – ${lastStart.plusDays(ranges80[0].second.toLong()).format(DAY)}. ")
         when (ovSource) {
             OvulationSource.CALENDAR -> sb.append("Ovulación estimada por calendario (fase lútea de ${lutealDays} días")
                 .append(if (luteal.isNotEmpty()) ", ajustada con ${luteal.size} ciclo${if (luteal.size == 1) "" else "s"} con temperatura o LH)." else ").")
@@ -229,6 +298,10 @@ object CyclePredictor {
             daysLate = daysLate,
             explanation = sb.toString().trim(),
             notices = notices.distinct(),
+            lutealDays = lutealDays,
+            confirmedNext = measured?.let {
+                ConfirmedNext(lastStart.plusDays(expectedOffset.toLong()), lastStart.plusDays(ceil(q(1 - miss / 2)).toLong()))
+            },
             forgotten = (maxOf(0, lengths.size - 3) until lengths.size).lastOrNull { it in labeling.missedK }?.let { j ->
                 val proposed = starts[j].plusDays(Math.round(lengths[j].toDouble() / labeling.missedK.getValue(j)))
                 Forgotten(starts[j], lengths[j], proposed, periodLen)
@@ -275,11 +348,11 @@ object CyclePredictor {
         val (lo, hi) = if (age != null && age < 18) 21 to 45 else 24 to 38
         if (last6.count { it < lo || it > hi } >= 3)
             notices += "Varios de tus últimos ciclos están fuera del rango habitual ($lo–$hi días). Es solo informativo; consulta a un profesional si te preocupa."
-        val yearAgo = today.minusYears(1)
-        val recent = lengths.filterIndexed { i, _ -> labeling.labels[i].q > 0 && periods[i].start.isAfter(yearAgo) }
+        val since6 = today.minusMonths(6) // FIGO, revisión de 2023
+        val recent = lengths.filterIndexed { i, _ -> labeling.labels[i].q > 0 && periods[i].start.isAfter(since6) }
         val limit = if (age != null && age in 26..41) 7 else 9
-        if (recent.size >= 4 && recent.max() - recent.min() > limit)
-            notices += "La diferencia entre tu ciclo más corto y el más largo del último año supera los $limit días. Es solo informativo; consulta a un profesional si te preocupa."
+        if ((age == null || age in 18..45) && recent.size >= 4 && recent.max() - recent.min() > limit)
+            notices += "La diferencia entre tu ciclo más corto y el más largo de los últimos 6 meses supera los $limit días. Es solo informativo; consulta a un profesional si te preocupa."
         periods.lastOrNull()?.let { last ->
             val since = days(last.start, today)
             if (since > 90) notices += "Han pasado más de 90 días desde tu última regla registrada. Consulta a un profesional si te preocupa."

@@ -37,7 +37,7 @@ internal object Notifications {
         if (today in s.loggedDays) m.cancel(DAILY)
     }
 
-    fun show(context: Context, alert: Alert, discreet: Boolean) {
+    fun show(context: Context, alert: Alert, discreet: Boolean, actions: Boolean) {
         val (id, title, text) = when (alert) {
             Alert.PeriodSoon -> Triple(SOON, "Regla a la vista", "Según la estimación, se acerca tu regla.")
             Alert.PeriodDue -> Triple(PERIOD, "¿Te ha venido la regla?", "Hoy es el día previsto. Es una estimación.")
@@ -81,12 +81,12 @@ internal object Notifications {
                 if (Build.VERSION.SDK_INT >= 31) setAuthenticationRequired(true)
             }.build(),
         )
-        if (alert == Alert.PeriodDue) {
+        if (actions && alert == Alert.PeriodDue) {
             action(if (discreet) "Sí" else "Sí, me ha venido", ActionReceiver.YES)
             action("Todavía no", ActionReceiver.NOT_YET)
             action("Recordar luego", ActionReceiver.LATER)
         }
-        if (alert == Alert.PeriodLate) {
+        if (actions && alert == Alert.PeriodLate) {
             action(if (discreet) "Sí" else "Sí, me ha venido", ActionReceiver.YES)
             action("Silenciar", ActionReceiver.SILENCE)
         }

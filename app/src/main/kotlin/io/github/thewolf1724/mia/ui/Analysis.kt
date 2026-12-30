@@ -42,6 +42,7 @@ import java.time.temporal.ChronoUnit
 
 @Composable
 fun AnalysisScreen(today: LocalDate) {
+    val reauth = rememberReauth()
     val context = LocalContext.current
     val repo = rememberRepo()
     val periods by repo.periods.collectAsStateWithLifecycle(emptyList())
@@ -56,7 +57,7 @@ fun AnalysisScreen(today: LocalDate) {
 
     val rows = cycleRows(periods)
     val lengths = rows.mapNotNull { it.length }
-    val byPhase = symptomsByPhase(entries, periods, categories, options, settings.lutealLength ?: 13)
+    val byPhase = symptomsByPhase(entries, periods, categories, options, forecast?.lutealDays ?: settings.lutealLength ?: 13)
     fun series(key: String, since: LocalDate): List<Pair<LocalDate, Double>> {
         val id = categories.firstOrNull { it.key == key }?.id
         return entries.filter { it.categoryId == id && it.value != null && it.date >= since }
@@ -78,8 +79,9 @@ fun AnalysisScreen(today: LocalDate) {
                         val opts = repo.options.first()
                         val logged = repo.entries(today.minusYears(3), today).first()
                         val prefs = repo.settings.first()
-                        val text = report(today, prefs, repo.forecast(today).first(), cycleRows(all),
-                            symptomsByPhase(logged, all, cats, opts, prefs.lutealLength ?: 13), cats, opts, logged, notes)
+                        val current = repo.forecast(today).first()
+                        val text = report(today, prefs, current, cycleRows(all),
+                            symptomsByPhase(logged, all, cats, opts, current.lutealDays ?: prefs.lutealLength ?: 13), cats, opts, logged, notes)
                         app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }.isSuccess
                 }
                 if (!ok && wasEmpty) runCatching { DocumentsContract.deleteDocument(app.contentResolver, uri) }
@@ -89,9 +91,10 @@ fun AnalysisScreen(today: LocalDate) {
     }
 
     Page("Análisis") {
-        StatTiles(forecast, rows.size, lengths)
+        val seen = observed(rows, today)
+        StatTiles(seen, rows.size, lengths)
         if (lengths.isNotEmpty()) Section("Duración de tus ciclos", Icons.Rounded.BarChart) {
-            CycleBars(rows.filter { it.length != null }.takeLast(8), forecast?.averageCycle)
+            CycleBars(rows.filter { it.length != null }.takeLast(8), seen.cycle)
         } else Section(container = MaterialTheme.colorScheme.secondaryContainer) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Rounded.AutoGraph, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
@@ -115,7 +118,7 @@ fun AnalysisScreen(today: LocalDate) {
                 SwitchRow("Incluir mis notas", withNotes) { withNotes = it }
             }
             BigButton("Guardar informe", icon = Icons.Rounded.SaveAlt) {
-                Session.launchPicker(context) { save.launch("informe-$today.txt") }
+                reauth("Guardar el informe") { Session.launchPicker(context) { save.launch("informe-$today.txt") } }
             }
         }
         Disclaimer("MIA es una ayuda, no un producto sanitario: no diagnostica ni sirve como anticonceptivo.")
@@ -123,11 +126,11 @@ fun AnalysisScreen(today: LocalDate) {
 }
 
 @Composable
-private fun StatTiles(f: Forecast?, cycles: Int, lengths: List<Int>) {
+private fun StatTiles(seen: Observed, cycles: Int, lengths: List<Int>) {
     val tiles = listOf(
-        Triple("Ciclo medio", f?.averageCycle?.let { "${it.clean()}" }, "días"),
-        Triple("Regla media", f?.averagePeriod?.let { "${it.clean()}" }, "días"),
-        Triple("Variabilidad", f?.variability?.let { "±${it.clean()}" }, "días"),
+        Triple("Ciclo medio", seen.cycle?.let { it.clean() }, "días"),
+        Triple("Regla media", seen.period?.let { it.clean() }, "días"),
+        Triple("Cambio entre ciclos", seen.difference?.let { it.clean() }, "días (mediana)"),
         Triple("Más corto / largo", lengths.takeIf { it.isNotEmpty() }?.let { "${it.min()}–${it.max()}" }, "días · $cycles ${if (cycles == 1) "regla" else "reglas"}"),
     )
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -311,9 +314,10 @@ private fun report(
     appendLine("Datos registrados por la propia persona. No es un diagnóstico.")
     appendLine()
     appendLine("RESUMEN")
-    f?.averageCycle?.let { appendLine("Ciclo medio: ${it.clean()} días") }
-    f?.averagePeriod?.let { appendLine("Regla media: ${it.clean()} días") }
-    f?.variability?.let { appendLine("Variabilidad: ±${it.clean()} días") }
+    val seen = observed(rows, today)
+    seen.cycle?.let { appendLine("Ciclo medio: ${it.clean()} días (${seen.cycles} ciclos registrados)") }
+    seen.period?.let { appendLine("Regla media: ${it.clean()} días (${seen.periods} reglas registradas)") }
+    seen.difference?.let { appendLine("Diferencia entre ciclos seguidos (mediana): ${it.clean()} días") }
     appendLine()
     appendLine("HISTORIAL (inicio; días de regla; duración del ciclo)")
     rows.asReversed().forEach { appendLine("${it.start.full()}; ${it.periodDays}; ${it.length ?: "en curso"}") }
