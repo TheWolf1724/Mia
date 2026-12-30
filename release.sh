@@ -29,3 +29,9 @@ done
 curl -sf -X PATCH -H @<(auth) "$api/releases/$id" -d '{"draft":false,"make_latest":"true"}' >/dev/null
 cp "$out/MIA-$version.apk" . 
 echo "Publicada $tag"
+
+# Solo se conservan las dos últimas versiones del APK, aquí y en GitHub (las etiquetas git se quedan).
+ls MIA-*.apk | sort -V | head -n -2 | xargs -r rm -v --
+curl -sf -H @<(auth) "$api/releases?per_page=100" |
+  python3 -I -c 'import json,sys; r=[x for x in json.load(sys.stdin) if not x["draft"]]; r.sort(key=lambda x: tuple(map(int, x["tag_name"].lstrip("v").split("."))), reverse=True); print(*(x["id"] for x in r[2:]))' |
+  tr ' ' '\n' | while read -r old; do [ -z "$old" ] || curl -sf -X DELETE -H @<(auth) "$api/releases/$old"; done

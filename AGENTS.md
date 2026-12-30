@@ -15,5 +15,6 @@
 - No tocar el sistema del equipo (módulos, paquetes, /etc) sin permiso explícito.
 - Compilar SIEMPRE con límites de recursos (ver INSTRUCTIONS.md): un build sin límites ya colgó el PC.
 - Documentar todo: cada decisión en docs/decisiones/, cada cambio en CHANGELOG.md, estado en PUNTO-DE-CONTINUACION.md.
+- Conservar solo las dos últimas versiones del APK (lo hace `release.sh`).
 - Antes de cada push: comprobar que no van tokens, claves, datos personales ni `analisis-local/`.
 - No lanzar el emulador de Android ni máquinas virtuales en el equipo de desarrollo.
