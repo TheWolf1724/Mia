@@ -70,7 +70,7 @@ internal fun BackupData.isBlank() = entries.isEmpty() && periodDays.isEmpty() &&
 /** Ajustes sin lo que cambia solo con el uso diario. */
 private fun Settings.essential() = copy(
     periodSnoozedUntil = null, periodEndedOn = null, periodFromFlow = emptySet(), confirmedLong = emptySet(),
-    pregnancyAsked = null, lastBackup = null,
+    pregnancyAsked = null, lastBackup = null, forgottenAdded = 0, pausedSince = null, pauses = emptyList(),
 )
 
 /** ¿Falta o ha cambiado algo de lo que había? Lo añadido después no cuenta. */
@@ -128,7 +128,9 @@ internal fun mergeSnapshot(before: BackupData, now: BackupData): BackupData {
             (it.optionId == null || it.optionId in knownOptions)
     }
     val reminderIds = before.reminders.map { it.id }.toSet()
-    val settings = keepPrivacy(SettingsCodec.decode(now.settings), SettingsCodec.decode(now.settings + before.settings))
+    val current = SettingsCodec.decode(now.settings)
+    val old = SettingsCodec.decode(now.settings + before.settings)
+    val settings = keepPrivacy(current, old).copy(pin = current.pin ?: old.pin)
     val merged = BackupData(
         SettingsCodec.encode(settings), categories, options, entries, before.periodDays + now.periodDays,
         before.reminders + now.reminders.filter { it.id !in reminderIds },
@@ -145,10 +147,23 @@ internal sealed interface Stored {
 /** El archivo, su clave y el estado de la última comprobación. */
 internal object SnapshotStore {
     private const val FILE = "auto.snapshot"
+    const val UNDO = "preimport.snapshot"
+    private const val UNDO_DAYS = 30L
     private const val ALIAS = "mia_snapshot_v1"
     private const val KEYSTORE = "AndroidKeyStore"
 
-    private fun file(context: Context) = File(context.noBackupFilesDir, FILE)
+    private fun file(context: Context, name: String = FILE) = File(context.noBackupFilesDir, name)
+
+    fun canUndo(context: Context): Boolean {
+        val file = file(context, UNDO)
+        if (file.isFile && System.currentTimeMillis() - file.lastModified() > UNDO_DAYS * 86_400_000) file.delete()
+        return file.isFile
+    }
+
+    fun isRecentUndo(context: Context) =
+        canUndo(context) && System.currentTimeMillis() - file(context, UNDO).lastModified() < 86_400_000
+
+    fun discardUndo(context: Context) { file(context, UNDO).delete() }
     private fun prefs(context: Context) = context.getSharedPreferences("snapshot", Context.MODE_PRIVATE)
 
     private fun existingKey(): SecretKey? =
@@ -164,8 +179,8 @@ internal object SnapshotStore {
         )
     }.generateKey()
 
-    fun read(context: Context): Stored {
-        val file = file(context)
+    fun read(context: Context, name: String = FILE): Stored {
+        val file = file(context, name)
         if (!file.exists()) return Stored.Absent
         val snapshot = runCatching {
             require(file.length() <= MAX_BYTES)
@@ -183,15 +198,15 @@ internal object SnapshotStore {
     }
 
     /** Sustitución atómica: un corte a medias deja la copia anterior. */
-    fun write(context: Context, version: String, data: BackupData) {
-        val target = file(context)
-        val tmp = File(target.parentFile, "$FILE.tmp")
+    fun write(context: Context, version: String, data: BackupData, name: String = FILE) {
+        val target = file(context, name)
+        val tmp = File(target.parentFile, "$name.tmp")
         FileOutputStream(tmp).use { it.write(sealSnapshot(version, data, existingKey() ?: newKey())); it.fd.sync() }
         if (!tmp.renameTo(target)) {
             tmp.delete()
             error("No se pudo guardar la copia")
         }
-        prefs(context).edit().putBoolean("stale", false).commit()
+        if (name == FILE) prefs(context).edit().putBoolean("stale", false).commit()
     }
 
     fun checkedVersion(context: Context): String? = prefs(context).getString("checked", null)
@@ -200,7 +215,7 @@ internal object SnapshotStore {
     fun markStale(context: Context) { if (!isStale(context)) prefs(context).edit().putBoolean("stale", true).commit() }
 
     fun delete(context: Context) {
-        listOf(FILE, "$FILE.tmp", "$FILE.bad").forEach { File(context.noBackupFilesDir, it).delete() }
+        listOf(FILE, "$FILE.tmp", "$FILE.bad", UNDO, "$UNDO.tmp").forEach { File(context.noBackupFilesDir, it).delete() }
         prefs(context).edit().clear().commit()
         runCatching { KeyStore.getInstance(KEYSTORE).apply { load(null) }.deleteEntry(ALIAS) }
     }

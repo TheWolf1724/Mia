@@ -18,6 +18,12 @@ data class EngineInput(
     val birthYear: Int? = null,
     /** Inicios de ciclos largos que la persona confirma que fueron así. */
     val confirmedLong: Set<LocalDate> = emptySet(),
+    /** Días que pueden alterar su ciclo (anticoncepción de urgencia): pesa menos en el aprendizaje. */
+    val disrupted: Set<LocalDate> = emptySet(),
+    /** Embarazo, posparto o anticoncepción hormonal: esos ciclos no se aprenden. */
+    val pauses: List<DateRange> = emptyList(),
+    /** Veces que la persona añadió una regla que había olvidado. */
+    val forgotten: Int = 0,
 )
 
 /** Ciclo demasiado largo que quizá oculta una regla sin registrar. */

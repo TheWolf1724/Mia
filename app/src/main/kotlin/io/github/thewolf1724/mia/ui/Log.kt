@@ -400,7 +400,8 @@ private fun NumberField(date: LocalDate, category: Category, stored: Double?) {
     }
     fun commit(new: String) { text = new.take(10) }
     fun bump(sign: Int) {
-        val current = text.replace(',', '.').toDoubleOrNull() ?: (start - sign * step)
+        // Peso, temperatura y sueño no parten de una cifra inventada: hay que escribirla primero.
+        val current = text.replace(',', '.').toDoubleOrNull() ?: if (start == 0.0) -sign * step else return
         val next = Math.round((current + sign * step) * 100.0) / 100.0
         if (next in limits) commit(next.clean())
     }

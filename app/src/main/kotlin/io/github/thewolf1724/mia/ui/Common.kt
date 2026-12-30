@@ -81,6 +81,10 @@ object Session {
     var unlocked by mutableStateOf(false)
     /** Momento en que se abrió un selector de archivos; 0 si no hay ninguno. */
     var pickerSince = 0L
+    /** Acción pendiente del PIN propio: título y qué hacer si acierta. */
+    var pinRequest by mutableStateOf<Pair<String, () -> Unit>?>(null)
+    /** Atajo del icono pendiente de atender ("log" o "calendar"). */
+    var shortcut by mutableStateOf<String?>(null)
     fun openingPicker() { pickerSince = SystemClock.elapsedRealtime() }
 
     /** Abre un selector de archivos sin bajar el bloqueo más de lo necesario; si no hay selector, no se cae la app. */
@@ -106,7 +110,10 @@ fun rememberReauth(): (String, () -> Unit) -> Unit {
     return { title, action ->
         val activity = context as? FragmentActivity
         // Solo se omite si el móvil no tiene ningún bloqueo; un fallo pasajero del lector no abre nada.
-        if (settings?.lockEnabled == false || !context.getSystemService(KeyguardManager::class.java).isDeviceSecure) action()
+        val pin = settings?.pin
+        if (settings?.lockEnabled == false) action()
+        else if (pin != null) Session.pinRequest = title to action
+        else if (!context.getSystemService(KeyguardManager::class.java).isDeviceSecure) action()
         else if (activity != null) {
             // Antes de Android 10 el PIN es otra pantalla y MIA no debe bloquearse por ella.
             if (Build.VERSION.SDK_INT < 29) Session.openingPicker()

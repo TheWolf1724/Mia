@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="log" android:enabled="true" android:icon="@drawable/ic_notification"
+        android:shortcutShortLabel="@string/shortcut_log">
+        <intent android:action="io.github.thewolf1724.mia.OPEN_LOG"
+            android:targetPackage="io.github.thewolf1724.mia" android:targetClass="io.github.thewolf1724.mia.ui.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="calendar" android:enabled="true" android:icon="@drawable/ic_notification"
+        android:shortcutShortLabel="@string/shortcut_calendar">
+        <intent android:action="io.github.thewolf1724.mia.OPEN_CALENDAR"
+            android:targetPackage="io.github.thewolf1724.mia" android:targetClass="io.github.thewolf1724.mia.ui.MainActivity" />
+    </shortcut>
+</shortcuts>

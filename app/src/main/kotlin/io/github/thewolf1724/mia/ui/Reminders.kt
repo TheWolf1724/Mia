@@ -1,5 +1,9 @@
 package io.github.thewolf1724.mia.ui
 
+import androidx.compose.runtime.remember
+import androidx.compose.material.icons.rounded.Verified
+import io.github.thewolf1724.mia.reminders.Reminders
+import android.content.Intent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -41,6 +45,21 @@ fun RemindersScreen(onBack: () -> Unit) {
     Page("Recordatorios", onBack) {
         val s = settings ?: return@Page
         PermissionCards()
+        Section("¿Llegarán los avisos?", Icons.Rounded.Verified) {
+            val next = remember(s, reminders) { Reminders.next(context) }
+            Text(next?.let { "Próximo aviso: ${it.toLocalDate().short()} a las ${hhmm(it.hour * 60 + it.minute)}" } ?: "No hay avisos programados.")
+            Text("Algunos móviles cierran las apps para ahorrar batería. Si no llegan, quita a MIA el ahorro de batería.",
+                style = MaterialTheme.typography.bodySmall)
+            OutlinedButton({ Reminders.test(context, s.discreetNotifications || s.lockEnabled) }, Modifier.heightIn(min = 48.dp)) {
+                Text("Probar un aviso")
+            }
+            TextButton({
+                runCatching {
+                    context.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }, Modifier.heightIn(min = 48.dp)) { Text("Ajustes de batería") }
+        }
         Group("Regla") {
             SwitchRow("Avisos de regla", s.periodReminders, "Antes de la fecha y, si no la registras, insiste", MiaIcons.vector("flow")) { on ->
                 update { it.copy(periodReminders = on) }

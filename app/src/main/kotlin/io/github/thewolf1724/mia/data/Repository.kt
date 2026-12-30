@@ -1,5 +1,7 @@
 package io.github.thewolf1724.mia.data
 
+import io.github.thewolf1724.mia.core.PAUSED_MODES
+import io.github.thewolf1724.mia.core.trackPause
 import android.content.Context
 import androidx.room.Room
 import androidx.room.withTransaction
@@ -99,6 +101,12 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
     /** Añade lo preconfigurado que falte (por clave); no toca lo renombrado, ocultado ni lo creado por la persona. */
     private suspend fun seed(db: MiaDatabase) = db.withTransaction {
         val dao = db.dao()
+        // Quien ya estaba en un modo sin ciclos antes de que se anotara desde cuándo.
+        val current = SettingsCodec.decode(dao.settings().associate { it.key to it.value })
+        if (current.mode in PAUSED_MODES && current.pausedSince == null) {
+            val last = derivePeriods(dao.periodDays().map(LocalDate::ofEpochDay)).lastOrNull()?.start ?: LocalDate.now()
+            dao.putSettings(listOf(SettingRow("pausedSince", last.toString())))
+        }
         val byKey = dao.categories().filter { it.key.isNotEmpty() }.associateBy { it.key }
         val optionKeys = dao.options().filter { it.key.isNotEmpty() }.groupBy({ it.categoryId }, { it.key })
         Catalog.categories.forEachIndexed { index, sc ->
@@ -145,7 +153,7 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
                 is Stored.Valid -> {
                     val saved = upgradeSnapshot(stored.snapshot)
                     if (needsRestore(saved, now, BuildConfig.VERSION_NAME, SnapshotStore.checkedVersion(app), SnapshotStore.isStale(app))) {
-                        replaceAll(db, mergeSnapshot(saved.data, now))
+                        replaceAll(db, mergeSnapshot(saved.data, now), automatic = true)
                         now = readAll(db)
                         KeyLoss.dismiss(app) // recuperados: no hay nada que contar
                     }
@@ -193,13 +201,17 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
         )
     }
 
-    private suspend fun replaceAll(db: MiaDatabase, data: BackupData) {
+    /** [automatic]: restauración de la propia copia de este móvil; el PIN que guardaba vuelve con ella. */
+    private suspend fun replaceAll(db: MiaDatabase, data: BackupData, automatic: Boolean = false) {
         db.withTransaction {
             val dao = db.dao()
             val current = SettingsCodec.decode(dao.settings().associate { it.key to it.value })
             dao.clearEntries(); dao.clearOptions(); dao.clearCategories()
             dao.clearPeriodDays(); dao.clearReminders(); dao.clearSettings()
-            dao.putSettings(SettingsCodec.encode(keepPrivacy(current, SettingsCodec.decode(data.settings))).map { SettingRow(it.key, it.value) })
+            val restored = SettingsCodec.decode(data.settings)
+            var next = keepPrivacy(current, restored)
+            if (automatic && next.pin == null) next = next.copy(pin = restored.pin)
+            dao.putSettings(SettingsCodec.encode(next).map { SettingRow(it.key, it.value) })
             dao.putCategories(data.categories.map { it.toRow() })
             data.options.chunked(500).forEach { dao.putOptions(it.map { o -> o.toRow() }) }
             data.entries.chunked(500).forEach { dao.putEntries(it.map { e -> e.toRow() }) }
@@ -230,7 +242,7 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
     override val customReminders: Flow<List<CustomReminder>> = live { it.remindersFlow() }.map { rows -> rows.map { it.toModel() } }
 
     override fun entries(from: LocalDate, to: LocalDate): Flow<List<Entry>> =
-        live { it.entriesFlow(from.toEpochDay(), to.toEpochDay()) }.map { rows -> rows.map { it.toModel() } }
+        live { it.entriesFlow(from.toEpochDay(), to.toEpochDay()) }.map { rows -> rows.map { it.toModel() } }.distinctUntilChanged()
 
     // ---- Escritura ----
 
@@ -240,7 +252,7 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
 
     private suspend fun writeSettings(dao: MiaDao, change: (Settings) -> Settings) {
         val current = SettingsCodec.decode(dao.settings().associate { it.key to it.value })
-        val next = SettingsCodec.encode(change(current))
+        val next = SettingsCodec.encode(trackPause(current, change(current), LocalDate.now()))
         dao.clearSettings()
         dao.putSettings(next.map { SettingRow(it.key, it.value) })
     }
@@ -380,7 +392,8 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
         require(BackupCrypto.isAcceptablePassphrase(passphrase)) {
             "La frase de paso debe tener al menos ${BackupCrypto.MIN_PASSPHRASE_CHARS} caracteres o ${BackupCrypto.MIN_PASSPHRASE_WORDS} palabras"
         }
-        val plain = withDb(writes = false) { db -> BackupCodec.encode(readAll(db)) }
+        // El PIN no sale del móvil.
+        val plain = withDb(writes = false) { db -> readAll(db).let { BackupCodec.encode(it.copy(settings = it.settings - "pin")) } }
         return try {
             withContext(Dispatchers.Default) { BackupCrypto.encrypt(plain, passphrase) }
         } finally { plain.fill(0) }
@@ -392,8 +405,25 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
             val plain = BackupCrypto.decrypt(data, passphrase)
             try { BackupCodec.decode(plain) } finally { plain.fill(0) }
         }
-        withDb { db -> replaceAll(db, backup) }
+        withDb { db ->
+            // Por si era la copia equivocada. Con la base vacía no hay nada que guardar, y un reintento el mismo día
+            // no debe pisar los datos originales.
+            val before = readAll(db)
+            if (before.isBlank()) SnapshotStore.discardUndo(app)
+            else if (!SnapshotStore.isRecentUndo(app)) SnapshotStore.write(app, BuildConfig.VERSION_NAME, before, SnapshotStore.UNDO)
+            replaceAll(db, backup)
+        }
         KeyLoss.dismiss(app) // restaurada la copia, los restos ilegibles ya no sirven
+    }
+
+    override suspend fun canUndoImport(): Boolean = withContext(Dispatchers.IO) { SnapshotStore.canUndo(app) }
+
+    override suspend fun undoImport() {
+        withDb { db ->
+            val saved = checkNotNull(SnapshotStore.read(app, SnapshotStore.UNDO) as? Stored.Valid) { "No se puede leer" }
+            replaceAll(db, saved.snapshot.data)
+            SnapshotStore.discardUndo(app)
+        }
     }
 
     override suspend fun wipeAll(): Unit = withContext(Dispatchers.IO) {

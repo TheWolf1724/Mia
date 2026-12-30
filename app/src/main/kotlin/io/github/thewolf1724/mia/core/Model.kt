@@ -51,7 +51,30 @@ data class Settings(
     val pregnancyAsked: LocalDate? = null,
     val lastBackup: LocalDate? = null,
     val updateCheck: Boolean = true,
+    /** Reglas olvidadas que se añadieron al preguntar. */
+    val forgottenAdded: Int = 0,
+    /** Desde cuándo está en un modo sin ciclos, y los tramos ya cerrados. */
+    val pausedSince: LocalDate? = null,
+    val pauses: List<Pair<LocalDate, LocalDate>> = emptyList(),
+    /** PIN propio de MIA (sal y derivación), o null. */
+    val pin: String? = null,
 )
+
+val PAUSED_MODES = setOf(Mode.PREGNANCY, Mode.POSTPARTUM, Mode.HORMONAL_CONTRACEPTION)
+
+/** Anota cuándo se entra y se sale de un modo sin ciclos, para no aprender de ese tramo. */
+fun trackPause(before: Settings, after: Settings, today: LocalDate): Settings {
+    val was = before.mode in PAUSED_MODES
+    val now = after.mode in PAUSED_MODES
+    return when {
+        !was && now -> after.copy(pausedSince = today)
+        was && !now -> after.copy(
+            pausedSince = null,
+            pauses = (after.pauses + listOfNotNull(after.pausedSince?.takeIf { it.isBefore(today) }?.let { it to today })).takeLast(50),
+        )
+        else -> after
+    }
+}
 
 /** Claves estables de categorías/opciones preconfiguradas que usa la lógica. */
 object Keys {
@@ -92,6 +115,9 @@ interface MiaRepository {
     suspend fun exportBackup(passphrase: CharArray): ByteArray
     /** Sustituye todos los datos. Lanza IllegalArgumentException si la frase o el archivo no valen. */
     suspend fun importBackup(data: ByteArray, passphrase: CharArray)
+    /** Hay datos guardados de antes de la última importación. */
+    suspend fun canUndoImport(): Boolean
+    suspend fun undoImport()
     /** Deja al día la copia automática (ver data/Snapshot.kt). */
     suspend fun saveSnapshot(): Boolean
     suspend fun wipeAll()

@@ -1,5 +1,9 @@
 package io.github.thewolf1724.mia.data
 
+import io.github.thewolf1724.mia.security.BackupCrypto
+import io.github.thewolf1724.mia.security.AppPin
+import io.github.thewolf1724.mia.engine.Mode
+import io.github.thewolf1724.mia.core.trackPause
 import io.github.thewolf1724.mia.core.Category
 import io.github.thewolf1724.mia.core.Entry
 import io.github.thewolf1724.mia.core.Kind
@@ -69,6 +73,33 @@ class SnapshotTest {
         val clash = data.copy(categories = listOf(category.copy(id = 7, key = "flow"), category.copy(id = 8, key = "flow")),
             periodDays = setOf(d(9)))
         assertEquals(data, mergeSnapshot(data, clash))
+    }
+
+    @Test fun appPinAndPassphraseRules() {
+        val stored = AppPin.create("483920".toCharArray())
+        assertTrue(AppPin.matches("483920".toCharArray(), stored))
+        assertFalse(AppPin.matches("483921".toCharArray(), stored))
+        assertEquals(0, AppPin.delaySeconds(4))
+        assertEquals(30, AppPin.delaySeconds(5))
+        assertEquals(3600, AppPin.delaySeconds(100))
+        assertFalse(BackupCrypto.isAcceptablePassphrase("121212121212".toCharArray()))
+        assertFalse(BackupCrypto.isAcceptablePassphrase("123456789012".toCharArray()))
+        assertNull(keepPrivacy(Settings(), Settings(pin = "a:b")).pin, "un PIN ajeno no se impone")
+    }
+
+    @Test fun automaticMergeKeepsTheAppPin() {
+        val before = data.copy(settings = SettingsCodec.encode(Settings(onboardingDone = true, lockEnabled = true, pin = "a:b")))
+        val now = data.copy(periodDays = setOf(d(9)), settings = SettingsCodec.encode(Settings(onboardingDone = true)))
+        assertEquals("a:b", SettingsCodec.decode(mergeSnapshot(before, now).settings).pin)
+    }
+
+    @Test fun pausedModesAreRemembered() {
+        val start = trackPause(Settings(), Settings(mode = Mode.PREGNANCY), d(0))
+        assertEquals(listOf(d(0) to d(200)), trackPause(start, start.copy(mode = Mode.CYCLE), d(200)).pauses)
+    }
+
+    @Test fun looseBleedingDoesNotStretchThePeriod() {
+        assertEquals(d(2), derivePeriods(listOf(d(0), d(1), d(2), d(8))).single().end)
     }
 
     @Test fun hugeIdentifiersAreRejected() {

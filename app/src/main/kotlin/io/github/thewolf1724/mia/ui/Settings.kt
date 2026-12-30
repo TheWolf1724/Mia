@@ -1,5 +1,10 @@
 package io.github.thewolf1724.mia.ui
 
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.rounded.EventRepeat
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.rounded.Password
+import io.github.thewolf1724.mia.security.AppPin
 import android.app.KeyguardManager
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -39,6 +44,21 @@ import java.io.ByteArrayOutputStream
 import java.time.LocalDate
 
 private const val MAX_BACKUP = 50 * 1024 * 1024
+
+private const val SQLCIPHER_LICENSE = "SQLCipher. Copyright (c) 2025, ZETETIC LLC. All rights reserved.\n\n" +
+    "Redistribution and use in source and binary forms, with or without modification, are permitted provided that the " +
+    "following conditions are met: * Redistributions of source code must retain the above copyright notice, this list of " +
+    "conditions and the following disclaimer. * Redistributions in binary form must reproduce the above copyright notice, " +
+    "this list of conditions and the following disclaimer in the documentation and/or other materials provided with the " +
+    "distribution. * Neither the name of the ZETETIC LLC nor the names of its contributors may be used to endorse or " +
+    "promote products derived from this software without specific prior written permission.\n\n" +
+    "THIS SOFTWARE IS PROVIDED BY ZETETIC LLC ''AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED " +
+    "TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL " +
+    "ZETETIC LLC BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, " +
+    "BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS " +
+    "INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT " +
+    "(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE " +
+    "POSSIBILITY OF SUCH DAMAGE."
 
 @Composable
 fun SettingsScreen(onOpen: (String) -> Unit) {
@@ -157,16 +177,37 @@ fun PrivacyScreen(activity: FragmentActivity, onBack: () -> Unit) {
     val repo = rememberRepo()
     val settings by repo.settings.collectAsStateWithLifecycle(null)
     fun update(change: (Settings) -> Settings) = context.write { updateSettings(change) }
+    val reauth = rememberReauth()
+    var newPin by remember { mutableStateOf(false) }
+    if (newPin) NewPinDialog({ newPin = false }) { chars ->
+        newPin = false
+        appScope.launch {
+            val stored = withContext(Dispatchers.Default) { AppPin.create(chars) }
+            chars.fill('0')
+            Session.unlocked = true
+            context.write { updateSettings { it.copy(pin = stored) } }
+        }
+    }
     Page("Bloqueo y privacidad", onBack) {
         val s = settings ?: return@Page
         Group {
             SwitchRow("Bloquear con huella o PIN", s.lockEnabled, "También impide las capturas de pantalla", Icons.Rounded.Fingerprint) { on ->
-                if (!activity.getSystemService(KeyguardManager::class.java).isDeviceSecure) {
+                val pin = s.pin
+                if (pin != null) Session.pinRequest = "Quitar bloqueo" to { update { it.copy(lockEnabled = false, pin = null) } }
+                else if (!activity.getSystemService(KeyguardManager::class.java).isDeviceSecure) {
                     // Sin bloqueo en el móvil no se puede activar, pero sí desactivar.
                     if (on) context.toast("Configura antes una huella o un PIN en el móvil.") else update { it.copy(lockEnabled = false) }
                 } else activity.authenticate(if (on) "Activar bloqueo" else "Quitar bloqueo") {
                     Session.unlocked = true
                     update { it.copy(lockEnabled = on) }
+                }
+            }
+            if (s.lockEnabled) {
+                RowDivider()
+                SwitchRow("PIN propio de MIA", s.pin != null, "Saber el PIN del móvil no bastará", Icons.Rounded.Password) { on ->
+                    val pin = s.pin
+                    if (on) reauth("Crear PIN de MIA") { newPin = true }
+                    else if (pin != null) Session.pinRequest = "Quitar el PIN de MIA" to { update { it.copy(pin = null) } }
                 }
             }
             RowDivider()
@@ -222,6 +263,9 @@ fun AboutScreen(onBack: () -> Unit) {
         Section("Licencias", Icons.Rounded.Description) {
             Text("Tipografía Nunito © The Nunito Project Authors, con licencia SIL Open Font License 1.1.", style = MaterialTheme.typography.bodyMedium)
             Text("Iconos Material Symbols © Google, con licencia Apache 2.0.", style = MaterialTheme.typography.bodyMedium)
+            Text("AndroidX, Jetpack Compose y Kotlin, con licencia Apache 2.0 (apache.org/licenses/LICENSE-2.0).",
+                style = MaterialTheme.typography.bodyMedium)
+            Text(SQLCIPHER_LICENSE, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -253,6 +297,18 @@ private fun Backup() {
         exportTo = it?.toString()
     }
     val startImport = rememberImportBackup()
+    val repo = rememberRepo()
+    var canUndo by remember { mutableStateOf(false) }
+    var undoing by remember { mutableStateOf(false) }
+    LaunchedEffect(BackupState.busy, undoing) { canUndo = repo.canUndoImport() }
+    if (undoing) ConfirmDialog("¿Deshacer la importación?", "Volverás a los datos que había antes de importar. Lo que hayas apuntado después se perderá.", "Deshacer", { undoing = false }) {
+        reauth("Deshacer la importación") {
+            context.write { undoImport(); canUndo = false; context.toast("Datos anteriores recuperados") }
+        }
+    }
+    if (canUndo) Section("Última importación", Icons.Rounded.EventRepeat) {
+        OutlinedButton({ undoing = true }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Deshacer la importación") }
+    }
 
     Section("Copia cifrada", Icons.Rounded.EnhancedEncryption) {
         Text("Guárdala donde quieras (otra carpeta, un pendrive, tu nube). Sin la frase de paso no se puede recuperar.",
@@ -303,7 +359,7 @@ private fun Backup() {
 }
 
 private const val PASSPHRASE_RULE =
-    "Mínimo ${BackupCrypto.MIN_PASSPHRASE_CHARS} caracteres o ${BackupCrypto.MIN_PASSPHRASE_WORDS} palabras."
+    "Al menos 12 caracteres o 5 palabras, variados y que no sean solo números."
 
 /** Estado de copia en curso; vive en el proceso para sobrevivir a giros y cambios de pestaña. */
 object BackupState {

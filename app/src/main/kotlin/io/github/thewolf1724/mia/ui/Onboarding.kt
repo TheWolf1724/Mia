@@ -1,5 +1,8 @@
 package io.github.thewolf1724.mia.ui
 
+import androidx.compose.material.icons.rounded.Lock
+import androidx.fragment.app.FragmentActivity
+import android.app.KeyguardManager
 import android.Manifest
 import android.app.AlarmManager
 import android.content.Intent
@@ -108,7 +111,7 @@ fun PermissionCards() {
 }
 
 /** Pantallas de la bienvenida. Las de permisos solo aparecen si aplican a esta versión de Android. */
-private enum class Step { WELCOME, MODE, LAST, DURATION, CYCLE, NOTIFICATIONS, ALARMS, GUIDE_TODAY, GUIDE_LOG, GUIDE_CALENDAR, GUIDE_CUSTOM }
+private enum class Step { WELCOME, MODE, LAST, DURATION, CYCLE, NOTIFICATIONS, ALARMS, LOCK, GUIDE_TODAY, GUIDE_LOG, GUIDE_CALENDAR, GUIDE_CUSTOM }
 
 private val GUIDE = listOf(Step.GUIDE_TODAY, Step.GUIDE_LOG, Step.GUIDE_CALENDAR, Step.GUIDE_CUSTOM)
 
@@ -127,6 +130,7 @@ fun Onboarding() {
             when (it) {
                 Step.NOTIFICATIONS -> Build.VERSION.SDK_INT >= 33 && !notifications
                 Step.ALARMS -> Build.VERSION.SDK_INT >= 31 && !exact
+                Step.LOCK -> context.getSystemService(KeyguardManager::class.java).isDeviceSecure
                 else -> true
             }
         }
@@ -137,6 +141,10 @@ fun Onboarding() {
     var lastStart by rememberSaveable { mutableStateOf<Long?>(null) }
     var duration by rememberSaveable { mutableStateOf<Int?>(null) }
     var cycle by rememberSaveable { mutableStateOf<Int?>(null) }
+    var lock by rememberSaveable { mutableStateOf(false) }
+    val askLock: () -> Unit = {
+        (context as? FragmentActivity)?.authenticate("Activar bloqueo") { lock = true; Session.unlocked = true }
+    }
     val step = steps[index]
     BackHandler(index > 0) { index-- }
     fun go(to: Int) { index = to.coerceIn(steps.indices); reached = maxOf(reached, index) }
@@ -148,13 +156,14 @@ fun Onboarding() {
         val length = duration.takeIf { seen(Step.DURATION) }
         val chosenMode = mode
         val typicalCycle = cycle.takeIf { seen(Step.CYCLE) }
+        val lockChosen = lock
         context.write {
             if (start != null) {
                 val today = LocalDate.now()
                 (0 until (length ?: 1)).map { start.plusDays(it.toLong()) }
                     .filter { !it.isAfter(today) }.forEach { setPeriodDay(it, true) }
             }
-            updateSettings { it.copy(onboardingDone = true, mode = chosenMode, typicalPeriod = length, typicalCycle = typicalCycle) }
+            updateSettings { it.copy(onboardingDone = true, mode = chosenMode, typicalPeriod = length, typicalCycle = typicalCycle, lockEnabled = it.lockEnabled || lockChosen) }
         }
     }
 
@@ -210,6 +219,11 @@ fun Onboarding() {
                             "Se abrirá un ajuste del sistema: activa MIA y vuelve.",
                         "Si no lo permites, los avisos llegarán igualmente, pero quizá con algo de retraso.",
                     )
+                    Step.LOCK -> PermissionPage(
+                        Icons.Rounded.Lock, "¿Protegemos MIA?", lock,
+                        "Con el bloqueo, MIA pide tu huella, cara o el PIN del móvil, impide las capturas y deja los avisos discretos.",
+                        "Puedes activarlo después, y añadir un PIN propio, en Ajustes → Bloqueo y privacidad.",
+                    )
                     Step.GUIDE_TODAY, Step.GUIDE_LOG, Step.GUIDE_CALENDAR, Step.GUIDE_CUSTOM -> GuidePage(GUIDE.indexOf(current))
                 }
             }
@@ -221,6 +235,7 @@ fun Onboarding() {
                 val permission = when (step) {
                     Step.NOTIFICATIONS -> if (notifications) null else askNotifications
                     Step.ALARMS -> if (exact) null else askExact
+                    Step.LOCK -> if (lock) null else askLock
                     else -> null
                 }
                 if (step in listOf(Step.LAST, Step.DURATION, Step.CYCLE)) TextButton({
@@ -236,7 +251,7 @@ fun Onboarding() {
                 ) {
                     Text(
                         when {
-                            permission != null -> "Permitir"
+                            permission != null -> if (step == Step.LOCK) "Activar" else "Permitir"
                             index == 0 -> "Empezar"
                             index == steps.size - 1 -> "Listo"
                             else -> "Siguiente"

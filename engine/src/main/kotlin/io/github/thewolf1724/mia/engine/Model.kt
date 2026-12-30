@@ -32,6 +32,15 @@ internal object LengthModel {
     fun prior(mu0: Double = 29.0, kappa0: Double = 0.6, alpha0: Double = 3.0, beta0: Double = 12.5) =
         Nig(mu0, kappa0, alpha0, beta0)
 
+    /**
+     * Probabilidad de que un ciclo esconda 1, 2 o 3, aprendida de las respuestas de la persona (idea de Li 2021).
+     * Parte de un 10 % con el peso de 20 ciclos (decisión de diseño).
+     */
+    fun forgetting(forgot: Int, asRecorded: Int): DoubleArray {
+        val p = (2.0 + forgot) / (20.0 + forgot + asRecorded)
+        return doubleArrayOf(1 - p, 0.8 * p, 0.2 * p)
+    }
+
     /** Ajusta el posterior con los ciclos etiquetados (pesos por recencia × calidad). */
     fun fit(lengths: List<Int>, labels: List<Quality>, prior: Nig, halfLife: Double): Nig {
         val n = lengths.size
@@ -46,15 +55,18 @@ internal object LengthModel {
     }
 
     /** Mezcla k ∈ {1,2,3} ciclos (§5.1). Devuelve (k más probable, probabilidad posterior). */
-    fun missedCheck(lObs: Int, post: Nig): Pair<Int, Double> {
-        val logs = (1..3).map { k -> post.sumPredictive(k).logPdf(lObs.toDouble()) + ln(PI_K[k - 1]) }
+    fun missedCheck(lObs: Int, post: Nig, pi: DoubleArray = PI_K): Pair<Int, Double> {
+        val logs = (1..3).map { k -> post.sumPredictive(k).logPdf(lObs.toDouble()) + ln(pi[k - 1]) }
         val p = Num.softmax(logs)
         val k = p.indices.maxBy { p[it] } + 1
         return k to p[k - 1]
     }
 
     /** Etiquetado secuencial (sin mirar el futuro): olvidos, atípicos y cambio de patrón (§5). */
-    fun label(lengths: List<Int>, prior: Nig, baseHalfLife: Double, confirmed: Set<Int> = emptySet()): Labeling {
+    fun label(
+        lengths: List<Int>, prior: Nig, baseHalfLife: Double, confirmed: Set<Int> = emptySet(), pi: DoubleArray = PI_K,
+        paused: Set<Int> = emptySet(),
+    ): Labeling {
         val labels = ArrayList<Quality>(lengths.size)
         val missedK = HashMap<Int, Int>()
         var change = -1
@@ -64,10 +76,10 @@ internal object LengthModel {
             val l = lengths[j]
             val validIdx = labels.indices.filter { labels[it] == Quality.VALID }
             val post = fit(lengths.subList(0, j), labels, base, hAt(j))
-            if (l > 120) { labels += Quality.EXCLUDED; continue }
+            if (l > 120 || j in paused) { labels += Quality.EXCLUDED; continue }
             // 1) ¿olvido de registro?
             val missed = if (j in confirmed) 0 else if (validIdx.size >= 3) {
-                val (k, p) = missedCheck(l, post)
+                val (k, p) = missedCheck(l, post, pi)
                 if (k >= 2 && p >= 0.8) k else 0
             } else if (l > maxOf(50.0, 1.6 * prior.mu)) {
                 maxOf(2, Math.round(l / prior.mu).toInt()).coerceAtMost(3)

@@ -61,7 +61,8 @@ fun Snapshot.periodPending(date: LocalDate): Alert? {
 }
 
 fun Snapshot.flowPending(date: LocalDate): Boolean =
-    settings.periodReminders && date !in flowDays && (date in periodDays || date.minusDays(1) in periodDays)
+    settings.periodReminders && date !in flowDays &&
+        (date in periodDays || (date.minusDays(1) in periodDays && settings.periodEndedOn != date.minusDays(1)))
 
 fun alertsAt(s: Snapshot, at: LocalDateTime): List<Alert> {
     val date = at.toLocalDate()

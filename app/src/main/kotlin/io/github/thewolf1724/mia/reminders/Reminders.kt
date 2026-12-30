@@ -30,6 +30,7 @@ object Reminders {
     internal const val ACTION_NEXT = "io.github.thewolf1724.mia.NEXT"
     internal const val ACTION_LATER = "io.github.thewolf1724.mia.LATER"
     internal const val EXTRA_SLOT = "slot"
+    internal const val ACTION_SNOOZE = "io.github.thewolf1724.mia.SNOOZED"
     private const val PREFS = "reminders"
     private const val PENDING = "pending"
     private const val HANDLED = "handled"
@@ -65,12 +66,12 @@ object Reminders {
         scope.launch { runCatching { update(app) } }
     }
 
-    internal fun async(receiver: BroadcastReceiver, block: suspend () -> Unit) {
+    internal fun async(receiver: BroadcastReceiver, onFailure: () -> Unit = {}, block: suspend () -> Unit) {
         val pending = receiver.goAsync()
         scope.launch {
             try {
                 // goAsync da ~10 s: si la base no abre (Keystore averiado) no se cuelga el receptor.
-                runCatching { withTimeout(9_000) { block() } }
+                runCatching { withTimeout(9_000) { block() } }.onFailure { onFailure() }
             } finally {
                 pending.finish()
             }
@@ -104,10 +105,11 @@ object Reminders {
         val now = LocalDateTime.now()
         val s = snapshot(context)
         Notifications.cancelObsolete(context, s, now.toLocalDate())
+        restoreSnoozes(context)
         val prefs = prefs(context)
         // Una alarma inexacta aún sin entregar no debe perderse al reprogramar.
         val missed = prefs.getString(PENDING, null)?.let(LocalDateTime::parse)?.takeIf {
-            !it.isAfter(now) && it.toLocalDate() == now.toLocalDate() &&
+            !it.isAfter(now) && // también si el móvil estuvo apagado desde un día anterior
                 prefs.getString(HANDLED, null)?.let(LocalDateTime::parse)?.isBefore(it) != false &&
                 alertsBetween(s, it, now).isNotEmpty()
         }
@@ -132,6 +134,55 @@ object Reminders {
         cancelLater(context)
         prefs(context).edit().clear().apply()
     }
+
+    /** Si un aviso no se pudo preparar, se repite ese mismo dentro de un cuarto de hora. */
+    internal fun retry(context: Context, failed: Intent) {
+        runCatching {
+            val again = Intent(context, AlarmReceiver::class.java).setAction(failed.action).putExtras(failed)
+            val intent = PendingIntent.getBroadcast(
+                context, failed.getLongExtra(ActionReceiver.EXTRA_ID, 0).toInt(), again,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            alarms(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 15 * 60_000, intent)
+        }
+    }
+
+    private const val SNOOZED = "snoozed."
+
+    /** Repite un recordatorio propio dentro de una hora, aunque el móvil se reinicie entretanto. */
+    internal fun snooze(context: Context, id: Long) {
+        val at = System.currentTimeMillis() + 3_600_000
+        prefs(context).edit().putLong(SNOOZED + id, at).apply()
+        setSnooze(context, id, at)
+    }
+
+    internal fun snoozeDone(context: Context, id: Long) = prefs(context).edit().remove(SNOOZED + id).apply()
+
+    private fun setSnooze(context: Context, id: Long, at: Long) {
+        val intent = PendingIntent.getBroadcast(
+            context, id.toInt(),
+            Intent(context, AlarmReceiver::class.java).setAction(ACTION_SNOOZE).putExtra(ActionReceiver.EXTRA_ID, id),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val manager = alarms(context)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms())
+            manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+        else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+    }
+
+    private fun restoreSnoozes(context: Context) {
+        prefs(context).all.forEach { (key, value) ->
+            val id = key.removePrefix(SNOOZED).toLongOrNull()
+            if (key.startsWith(SNOOZED) && id != null && value is Long) setSnooze(context, id, maxOf(value, System.currentTimeMillis()))
+        }
+    }
+
+    /** Próximo aviso programado, para que se pueda comprobar. */
+    fun next(context: Context): LocalDateTime? = prefs(context).getString(PENDING, null)?.let(LocalDateTime::parse)
+
+    /** Aviso de prueba, con la misma privacidad que los reales. */
+    fun test(context: Context, discreet: Boolean) =
+        Notifications.show(context, Alert.Custom(0, "Aviso de prueba"), discreet, actions = false)
 
     internal fun markHandled(context: Context, at: LocalDateTime) =
         prefs(context).edit().putString(HANDLED, at.toString()).apply()

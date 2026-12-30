@@ -1,5 +1,11 @@
 package io.github.thewolf1724.mia.ui
 
+import io.github.thewolf1724.mia.core.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.foundation.lazy.rememberLazyListState
 
 import androidx.compose.animation.animateContentSize
@@ -47,7 +53,7 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 @Composable
-fun TodayScreen(today: LocalDate, onLog: () -> Unit, onReminders: () -> Unit) {
+fun TodayScreen(today: LocalDate, onLog: () -> Unit, onReminders: () -> Unit, onBackup: () -> Unit) {
     val repo = rememberRepo()
     val outlookFlow = remember(today) { repo.outlook(today) }
     val outlook by outlookFlow.collectAsStateWithLifecycle(null)
@@ -77,6 +83,7 @@ fun TodayScreen(today: LocalDate, onLog: () -> Unit, onReminders: () -> Unit) {
             ongoingPeriod(periods, today, settings.periodEndedOn)?.let { if (!inPeriod) OngoingCard(it, today) }
             if (f.daysLate > 0 && !o.withinMargin) LateCard(settings, today)
             QuickLog(today, onLog)
+            BackupReminder(today, settings, periods.size, onBackup)
             AboutEstimate(f)
         }
     }
@@ -170,6 +177,26 @@ private fun periodStartOf(today: LocalDate, periodDays: Set<LocalDate>): Long =
     derivePeriods(periodDays.filter { !it.isAfter(today) }).lastOrNull()
         ?.let { ChronoUnit.DAYS.between(it.start, today) + 1 } ?: 1
 
+/** Los datos solo están en este móvil: cada tres meses se recuerda guardar una copia. */
+@Composable
+private fun BackupReminder(today: LocalDate, settings: Settings, periods: Int, onBackup: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("hints", android.content.Context.MODE_PRIVATE) }
+    var later by remember { mutableStateOf(prefs.getLong("backupLater", 0)) }
+    val last = settings.lastBackup
+    if (periods < 3 || today.toEpochDay() < later || (last != null && last.isAfter(today.minusDays(90)))) return
+    Section("Guarda una copia", Icons.Rounded.Backup) {
+        Text(if (last == null) "Tus registros solo están en este móvil." else "La última copia es del ${last.short()}.")
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onBackup, Modifier.heightIn(min = 48.dp)) { Text("Hacer copia") }
+            TextButton({
+                later = today.plusDays(30).toEpochDay()
+                prefs.edit().putLong("backupLater", later).apply()
+            }, Modifier.heightIn(min = 48.dp)) { Text("Más tarde") }
+        }
+    }
+}
+
 /** El día siguiente a marcar la regla: se pregunta si continúa, para aprender cuánto dura de verdad. */
 @Composable
 private fun OngoingCard(period: Period, today: LocalDate) {
@@ -196,7 +223,9 @@ private fun ForgottenCard(forgotten: Forgotten) {
         Text("El ciclo que empezó el ${forgotten.start.short()} duró ${forgotten.length} días. ¿Hubo una regla hacia el ${forgotten.proposed.short()}?",
             color = MaterialTheme.colorScheme.onSecondaryContainer)
         Button({
-            context.write { repeat(forgotten.periodDays) { setPeriodDay(forgotten.proposed.plusDays(it.toLong()), true) } }
+            context.write {
+                    updateSettings { it.copy(forgottenAdded = it.forgottenAdded + 1) }
+                    repeat(forgotten.periodDays) { setPeriodDay(forgotten.proposed.plusDays(it.toLong()), true) } }
         }, Modifier.heightIn(min = 48.dp)) { Text("Sí, apuntarla") }
         TextButton({ context.write { updateSettings { it.copy(confirmedLong = it.confirmedLong + forgotten.start) } } },
             Modifier.heightIn(min = 48.dp)) { Text("No, el ciclo fue así de largo") }

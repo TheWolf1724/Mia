@@ -53,7 +53,9 @@ object BackupCrypto {
     fun isAcceptablePassphrase(p: CharArray): Boolean {
         val trimmed = String(p).trim()
         val words = trimmed.split(Regex("\\s+")).count { it.isNotEmpty() }
-        return trimmed.length >= MIN_PASSPHRASE_CHARS || words >= MIN_PASSPHRASE_WORDS
+        val varied = trimmed.lowercase().toSet().size >= 6 // fuera «aaaaaaaaaaaa» o «121212121212»
+        val onlyDigits = trimmed.all { it.isDigit() } && trimmed.length < 16
+        return varied && !onlyDigits && (trimmed.length >= MIN_PASSPHRASE_CHARS || words >= MIN_PASSPHRASE_WORDS)
     }
 
     fun encrypt(plain: ByteArray, passphrase: CharArray, iterations: Int = DEFAULT_ITERATIONS): ByteArray {

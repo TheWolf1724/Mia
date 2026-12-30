@@ -37,10 +37,7 @@ object CyclePredictor {
         val errors = ArrayList<Int>()
         var inside = 0
         val lengths = starts.zipWithNext { a, b -> days(a.start, b.start) }
-        val labels = LengthModel.label(
-            lengths, priorFor(input, today), halfLifeFor(input.mode),
-            lengths.indices.filter { starts[it].start in input.confirmedLong }.toSet(),
-        ).labels
+        val labels = labelled(input, starts.map { it.start }, lengths, priorFor(input, today), halfLifeFor(input.mode)).labels
         for (i in maxOf(2, starts.size - REPLAY) until starts.size) {
             val previous = starts[i - 1]
             val actual = starts[i].start
@@ -84,6 +81,29 @@ object CyclePredictor {
         )
     }
 
+    /** Etiquetado de cada ciclo, con lo que la persona sabe de él. */
+    private fun labelled(input: EngineInput, starts: List<LocalDate>, lengths: List<Int>, prior: Nig, halfLife: Double): Labeling {
+        val confirmed = lengths.indices.filter { starts[it] in input.confirmedLong }.toSet()
+        val labeling = LengthModel.label(
+            lengths, prior, halfLife, confirmed, LengthModel.forgetting(input.forgotten, input.confirmedLong.size),
+            // Ciclos que pisan un embarazo, posparto o anticoncepción: ni se aprenden ni se pregunta por ellos.
+            lengths.indices.filter { i ->
+                val from = starts[i]
+                val to = from.plusDays(lengths[i] - 1L)
+                input.pauses.any { !it.from.isAfter(to) && it.to.isAfter(from) }
+            }.toSet(),
+        )
+        val labels = labeling.labels.mapIndexed { i, label ->
+            val from = starts[i]
+            val to = from.plusDays(lengths[i] - 1L)
+            when {
+                label == Quality.VALID && input.disrupted.any { it in DateRange(from, to) } -> Quality.ATYPICAL
+                else -> label
+            }
+        }
+        return labeling.copy(labels = labels)
+    }
+
     private fun forecast(input: EngineInput, today: LocalDate, alpha: Double, horizon: Int): Forecast {
         val notices = mutableListOf<String>()
         val periods = sanitize(input.periods, today, notices)
@@ -97,8 +117,7 @@ object CyclePredictor {
         val prior = priorFor(input, today)
         val baseH = halfLifeFor(mode)
         val lengths = starts.zipWithNext { a, b -> days(a, b) }
-        val confirmed = lengths.indices.filter { starts[it] in input.confirmedLong }.toSet()
-        val labeling = LengthModel.label(lengths, prior, baseH, confirmed)
+        val labeling = labelled(input, starts, lengths, prior, baseH)
         val post = LengthModel.fit(lengths, labeling.labels, labeling.prior, labeling.halfLife)
         val used = labeling.labels.count { it.q > 0 }
         val atypical = labeling.labels.count { it == Quality.ATYPICAL }
@@ -138,6 +157,8 @@ object CyclePredictor {
 
         // ---- Modos en pausa (§6) ----
         val lastStart = starts.lastOrNull()
+        if (lastStart != null && input.disrupted.any { !it.isBefore(lastStart) && !it.isAfter(today) })
+            notices += "Has apuntado anticoncepción de urgencia en este ciclo: la próxima regla puede adelantarse o retrasarse (Raymond 2006)."
         val paused = when (mode) {
             Mode.PREGNANCY -> {
                 notices += "Predicciones en pausa durante el embarazo."
@@ -248,7 +269,11 @@ object CyclePredictor {
         val ovSource: OvulationSource?
         when {
             currentConfirmed != null && (calendarOvulation || peri) -> { currentOv = currentConfirmed.first; ovSource = currentConfirmed.second }
-            calendarOvulation -> { currentOv = lastStart.plusDays((firstOffset - lutealDays).toLong()); ovSource = OvulationSource.CALENDAR }
+            calendarOvulation -> {
+                // Una ovulación estimada que ya pasó no se va moviendo con el retraso.
+                val offset = if (expectedOffset - lutealDays <= d) expectedOffset else firstOffset
+                currentOv = lastStart.plusDays((offset - lutealDays).toLong()); ovSource = OvulationSource.CALENDAR
+            }
             else -> { currentOv = null; ovSource = null }
         }
         val currentFertile = currentOv?.let { o -> DateRange(maxOf(o.minusDays(5), lastStart), o) }
@@ -267,7 +292,7 @@ object CyclePredictor {
             val extra = listOfNotNull(
                 if (missed > 0) "$missed sin usar por posible olvido de registro" else null,
                 if (atypical > 0) "$atypical atípico${if (atypical == 1) "" else "s"} con menos peso" else null,
-                if (excluded > 0) "$excluded pausa${if (excluded == 1) "" else "s"} de más de 120 días excluida${if (excluded == 1) "" else "s"}" else null,
+                if (excluded > 0) "$excluded ciclo${if (excluded == 1) "" else "s"} en pausa sin usar" else null,
             )
             if (extra.isNotEmpty()) sb.append(" (").append(extra.joinToString("; ")).append(")")
             sb.append(": duración media ponderada ${fmt(post.mu)} días, variabilidad ±${fmt(sqrt(post.sigma2))} días. ")
@@ -359,7 +384,7 @@ object CyclePredictor {
             else if (mode == Mode.PERIMENOPAUSE && since >= 60)
                 notices += "Llevas $since días sin regla. En la transición a la menopausia es frecuente; consulta a un profesional si te preocupa."
             if (last.end.isBefore(today) && days(last.start, last.end) + 1 > 8)
-                notices += "Tu última regla duró más de 8 días. Es solo informativo; consulta a un profesional si te preocupa."
+                notices += "Tu última regla duró más de 8 días. Con coágulos grandes o si necesitas cambiarte cada menos de 2 horas, no esperes; consulta a un profesional si te preocupa."
         }
     }
 

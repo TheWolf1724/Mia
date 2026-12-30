@@ -32,12 +32,22 @@ fun MiaRepository.outlook(today: LocalDate = LocalDate.now()): Flow<Outlook> =
     combine(settings, periods, categories, options, entries(today.minusYears(3), today)) { s, periods, cats, opts, entries ->
         val temperatureId = cats.firstOrNull { it.key == Keys.TEMPERATURE }?.id
         val lhId = opts.firstOrNull { it.key == Keys.LH_POSITIVE }?.id
+        fun days(vararg keys: String): Set<LocalDate> {
+            val ids = opts.filter { it.key in keys }.map { it.id }.toSet()
+            return entries.filter { it.optionId in ids }.map { it.date }.toSet()
+        }
+        // Temperaturas de días que la alteran (enfermedad, alcohol, mal sueño…): no cuentan.
+        // Lo de la noche (alcohol, fiesta) altera la toma de la mañana siguiente.
+        val altered = days("other_ill", "other_alcohol", "other_party", "other_travel", "sleep_bad", "sleep_insomnia") +
+            days("other_alcohol", "other_party").map { it.plusDays(1) }
         val input = EngineInput(
             periods = periods,
-            temperatures = entries.filter { it.categoryId == temperatureId && it.value != null }.associate { it.date to it.value!! },
+            temperatures = entries.filter { it.categoryId == temperatureId && it.value != null && it.date !in altered }.associate { it.date to it.value!! },
             lhPositive = entries.filter { lhId != null && it.optionId == lhId }.map { it.date }.toSet(),
             mode = s.mode, typicalCycle = s.typicalCycle, typicalPeriod = s.typicalPeriod,
             lutealLength = s.lutealLength, birthYear = s.birthYear, confirmedLong = s.confirmedLong,
+            disrupted = days("med_emergency"), forgotten = s.forgottenAdded,
+            pauses = s.pauses.map { DateRange(it.first, it.second) },
         )
         buildOutlook(input, today)
     }.distinctUntilChanged().flowOn(Dispatchers.Default) // el cálculo, fuera del hilo de la interfaz

@@ -21,9 +21,13 @@ fun derivePeriods(days: Collection<LocalDate>): List<Period> {
     var start = sorted[0]
     var end = sorted[0]
     for (d in sorted.drop(1)) {
-        if (d.toEpochDay() - end.toEpochDay() <= MAX_GAP_INSIDE_PERIOD + 1 ||
-            d.toEpochDay() - start.toEpochDay() < MIN_DAYS_BETWEEN_PERIODS) end = d
-        else { out += Period(start, end); start = d; end = d }
+        val gap = d.toEpochDay() - end.toEpochDay()
+        val sameCycle = d.toEpochDay() - start.toEpochDay() < MIN_DAYS_BETWEEN_PERIODS
+        when {
+            gap <= MAX_GAP_INSIDE_PERIOD + 1 || (sameCycle && gap <= MAX_GAP_INSIDE_PERIOD + 2) -> end = d
+            sameCycle -> {} // un sangrado suelto días después no alarga la regla
+            else -> { out += Period(start, end); start = d; end = d }
+        }
     }
     out += Period(start, end)
     return out
@@ -49,6 +53,7 @@ fun keepPrivacy(current: Settings, restored: Settings) = restored.copy(
     lockEnabled = current.lockEnabled || restored.lockEnabled,
     discreetNotifications = current.discreetNotifications || restored.discreetNotifications,
     updateCheck = current.updateCheck && restored.updateCheck,
+    pin = current.pin, // nunca se impone el PIN de otra copia: podría dejar fuera a la persona
 )
 
 /** Ajustes <-> pares clave/valor. Las claves desconocidas se ignoran y los valores inválidos caen al valor por defecto. */
@@ -75,6 +80,10 @@ object SettingsCodec {
         s.lastBackup?.let { put("lastBackup", it.toString()) }
         if (s.confirmedLong.isNotEmpty()) put("confirmedLong", recent(s.confirmedLong))
         put("updateCheck", s.updateCheck.toString())
+        if (s.forgottenAdded > 0) put("forgottenAdded", s.forgottenAdded.toString())
+        s.pausedSince?.let { put("pausedSince", it.toString()) }
+        if (s.pauses.isNotEmpty()) put("pauses", s.pauses.joinToString(",") { "${it.first}/${it.second}" })
+        s.pin?.let { put("pin", it) }
         if (s.periodFromFlow.isNotEmpty()) put("periodFromFlow", recent(s.periodFromFlow))
     }
 
@@ -86,6 +95,12 @@ object SettingsCodec {
         fun dates(k: String) = m[k].orEmpty().split(",").mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.toSet()
         return Settings(
             confirmedLong = dates("confirmedLong"),
+            forgottenAdded = int("forgottenAdded", 0..10_000) ?: 0,
+            pausedSince = date("pausedSince"),
+            pauses = m["pauses"].orEmpty().split(",").mapNotNull { range ->
+                runCatching { range.split("/").map(LocalDate::parse).let { it[0] to it[1] } }.getOrNull()
+            }.take(50),
+            pin = m["pin"]?.takeIf { it.length <= 200 },
             pregnancyAsked = date("pregnancyAsked"),
             lastBackup = date("lastBackup"),
             updateCheck = bool("updateCheck", d.updateCheck),

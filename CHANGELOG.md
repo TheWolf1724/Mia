@@ -1,6 +1,21 @@
 # Changelog
 Formato: Keep a Changelog. Versionado: SemVer.
 
+## [0.7.0] - 2026-12-30
+### Añadido
+- PIN propio de MIA y oferta de bloqueo en la bienvenida.
+- Deshacer una importación; apuntar una regla anterior con su primer y último día.
+- Accesos directos en el icono; «Hecho» y «En 1 hora» en tus recordatorios; comprobar y probar los avisos.
+- Recordatorio de copia de seguridad cada tres meses.
+- Aprende de tus respuestas sobre reglas olvidadas; tiene en cuenta la pastilla del día después, el embarazo,
+  el posparto, la anticoncepción y las temperaturas alteradas.
+### Corregido
+- Los avisos perdidos se recuperan; «Ya terminó» para el aviso de flujo; un sangrado suelto no alarga la regla.
+- Peso, temperatura y sueño no parten de una cifra inventada.
+### Seguridad
+- Librería de cifrado actualizada (SQLCipher 4.17.0), huellas de las librerías fijadas, frases de paso más
+  exigentes y protección frente a ventanas superpuestas.
+
 ## [0.6.0] - 2026-12-30
 ### Corregido
 - La bienvenida ya no guarda duraciones de regla o ciclo que no hayas indicado.

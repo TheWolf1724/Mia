@@ -1,5 +1,6 @@
 package io.github.thewolf1724.mia.ui
 
+import androidx.compose.runtime.remember
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -55,9 +56,10 @@ fun AnalysisScreen(today: LocalDate) {
     val entries by entriesFlow.collectAsStateWithLifecycle(emptyList())
     var withNotes by rememberSaveable { mutableStateOf(false) }
 
-    val rows = cycleRows(periods)
+    val rows = remember(periods) { cycleRows(periods) }
     val lengths = rows.mapNotNull { it.length }
-    val byPhase = symptomsByPhase(entries, periods, categories, options, forecast?.lutealDays ?: settings.lutealLength ?: 13)
+    val luteal = forecast?.lutealDays ?: settings.lutealLength ?: 13
+    val byPhase = remember(entries, periods, categories, options, luteal) { symptomsByPhase(entries, periods, categories, options, luteal) }
     fun series(key: String, since: LocalDate): List<Pair<LocalDate, Double>> {
         val id = categories.firstOrNull { it.key == key }?.id
         return entries.filter { it.categoryId == id && it.value != null && it.date >= since }

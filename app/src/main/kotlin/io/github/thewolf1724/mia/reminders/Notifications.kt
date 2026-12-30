@@ -27,6 +27,8 @@ internal object Notifications {
         NotificationChannel(CHANNEL, "Recordatorios", NotificationManager.IMPORTANCE_DEFAULT),
     )
 
+    fun cancelCustom(context: Context, id: Long) = manager(context).cancel(CUSTOM + id.toInt())
+
     fun cancelPeriod(context: Context) = manager(context).cancel(PERIOD)
 
     fun cancelObsolete(context: Context, s: Snapshot, today: LocalDate) {
@@ -89,6 +91,20 @@ internal object Notifications {
         if (actions && alert == Alert.PeriodLate) {
             action(if (discreet) "Sí" else "Sí, me ha venido", ActionReceiver.YES)
             action("Silenciar", ActionReceiver.SILENCE)
+        }
+        if (actions && alert is Alert.Custom && alert.id > 0) {
+            fun own(label: String, name: String) = notification.addAction(
+                Notification.Action.Builder(
+                    null, label,
+                    PendingIntent.getBroadcast(
+                        context, id,
+                        Intent(context, ActionReceiver::class.java).setAction(name).putExtra(ActionReceiver.EXTRA_ID, alert.id),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                ).build(),
+            )
+            own("Hecho", ActionReceiver.DONE)
+            own("En 1 hora", ActionReceiver.SNOOZE)
         }
         manager(context).notify(id, notification.build())
     }

@@ -1,5 +1,9 @@
 package io.github.thewolf1724.mia.ui
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import android.os.Build
 import android.content.Intent
 import android.content.Context
 import android.os.Bundle
@@ -55,13 +59,39 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.delay
 
+private const val ACTION_LOG = "io.github.thewolf1724.mia.OPEN_LOG"
+private const val ACTION_CALENDAR = "io.github.thewolf1724.mia.OPEN_CALENDAR"
+
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Que otra app no pueda dibujar encima para engañar con los toques.
+        if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
+        if (savedInstanceState == null) {
+            relockIfPicking()
+            takeShortcut(intent)
+        }
         // Protegido desde el primer fotograma (recientes y capturas); se quita al saber que no hay bloqueo.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent { MiaTheme { Surface(Modifier.fillMaxSize()) { Root(this) } } }
+    }
+
+    /** Volver por el icono o un atajo cierra el selector: no puede servir para entrar sin desbloquear. */
+    private fun relockIfPicking() {
+        if (Session.pickerSince == 0L) return
+        Session.unlocked = false
+        Session.pickerSince = 0L
+    }
+
+    private fun takeShortcut(intent: Intent?) {
+        Session.shortcut = when (intent?.action) { ACTION_LOG -> "log"; ACTION_CALENDAR -> "calendar"; else -> null }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        relockIfPicking()
+        takeShortcut(intent)
     }
 
     override fun onStart() {
@@ -119,6 +149,7 @@ private fun Root(activity: FragmentActivity) {
     }
 
     // Apertura de la base cifrada y aviso de pérdida de clave (SEC-STO-04).
+    val holder = rememberSaveableStateHolder()
     var openError by remember { mutableStateOf(false) }
     var keyLost by remember { mutableStateOf(false) }
     var keyLossLater by rememberSaveable { mutableStateOf(false) }
@@ -143,7 +174,8 @@ private fun Root(activity: FragmentActivity) {
         else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
     if (s.lockEnabled && !Session.unlocked) {
-        LockScreen(activity)
+        Session.pinRequest = null
+        LockScreen(activity, s.pin)
         return
     }
     if (keyLost && !keyLossLater) {
@@ -176,7 +208,15 @@ private fun Root(activity: FragmentActivity) {
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    LaunchedEffect(Session.shortcut) {
+        when (Session.shortcut) {
+            "log" -> { sub = ""; openLog(today) }
+            "calendar" -> { sub = ""; logOpen = false; tab = Tab.CALENDAR }
+        }
+        Session.shortcut = null
+    }
+    s.pin?.let { PinRequestDialog(it) }
+    holder.SaveableStateProvider("main") { Box(Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.surface,
             bottomBar = { BottomBar(tab, onTab = { tab = it; sub = "" }, onLog = { openLog(today) }) },
@@ -184,7 +224,7 @@ private fun Root(activity: FragmentActivity) {
             Box(Modifier.padding(padding).consumeWindowInsets(padding).statusBarsPadding()) {
                 Crossfade(tab, label = "pestaña") { t ->
                     when (t) {
-                        Tab.TODAY -> TodayScreen(today, onLog = { openLog(today) }, onReminders = { sub = "reminders" })
+                        Tab.TODAY -> TodayScreen(today, onLog = { openLog(today) }, onReminders = { sub = "reminders" }, onBackup = { sub = "backup" })
                         Tab.CALENDAR -> CalendarScreen(today, ::openLog)
                         Tab.ANALYSIS -> AnalysisScreen(today)
                         Tab.SETTINGS -> SettingsScreen(onOpen = { sub = it })
@@ -216,7 +256,7 @@ private fun Root(activity: FragmentActivity) {
                 }
             }
         }
-    }
+    } }
 }
 
 /** Barra inferior: cuatro destinos y, en el centro, el botón grande para registrar. */
@@ -249,7 +289,8 @@ private fun BottomBar(tab: Tab, onTab: (Tab) -> Unit, onLog: () -> Unit) {
         }
         item(Tab.TODAY)
         item(Tab.CALENDAR)
-        Box(Modifier.weight(1f).height(80.dp), Alignment.Center) {
+        // Ancho fijo: con letra grande, las etiquetas de los lados necesitan el resto.
+        Box(Modifier.width(68.dp).height(80.dp), Alignment.Center) {
             FloatingActionButton(
                 onLog, Modifier.size(60.dp), shape = CircleShape,
                 containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -262,7 +303,18 @@ private fun BottomBar(tab: Tab, onTab: (Tab) -> Unit, onLog: () -> Unit) {
 }
 
 @Composable
-private fun LockScreen(activity: FragmentActivity) {
+private fun LockScreen(activity: FragmentActivity, pin: String?) {
+    if (pin != null) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(32.dp),
+            Arrangement.Center, Alignment.CenterHorizontally) {
+            IconBadge(Icons.Rounded.Lock, size = 88.dp)
+            Spacer(Modifier.height(24.dp))
+            Text("MIA está bloqueada", style = MaterialTheme.typography.headlineMedium)
+            Spacer(Modifier.height(24.dp))
+            PinPrompt(pin, "Desbloquear") { Session.unlocked = true }
+        }
+        return
+    }
     var error by remember { mutableStateOf<String?>(null) }
     // Si ya no hay bloqueo en el móvil (solo puede quitarlo quien sabe el PIN) no se puede pedir.
     var available by remember { mutableStateOf(true) }
