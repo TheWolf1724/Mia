@@ -90,5 +90,7 @@ interface MiaRepository {
     suspend fun exportBackup(passphrase: CharArray): ByteArray
     /** Sustituye todos los datos. Lanza IllegalArgumentException si la frase o el archivo no valen. */
     suspend fun importBackup(data: ByteArray, passphrase: CharArray)
+    /** Deja al día la copia automática (ver data/Snapshot.kt). */
+    suspend fun saveSnapshot(): Boolean
     suspend fun wipeAll()
 }

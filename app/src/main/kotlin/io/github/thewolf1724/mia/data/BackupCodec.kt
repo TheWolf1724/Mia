@@ -84,7 +84,7 @@ object BackupCodec {
             val version = i.readInt()
             require(version in 1..VERSION) { "Versión de copia no compatible ($version)" }
             val settings = LinkedHashMap<String, String>()
-            repeat(i.count(MAX_SETTINGS)) { settings[i.str(MAX_NAME)] = i.str(MAX_NAME * 10) }
+            repeat(i.count(MAX_SETTINGS)) { settings[i.str(MAX_NAME)] = i.str(MAX_TEXT) }
             val categories = List(i.count(MAX_CATEGORIES)) {
                 Category(
                     id = i.readLong(), name = i.str(MAX_NAME), emoji = i.str(MAX_NAME),
@@ -122,7 +122,7 @@ object BackupCodec {
     fun validate(d: BackupData) {
         require(d.settings.size <= MAX_SETTINGS && d.categories.size <= MAX_CATEGORIES && d.options.size <= MAX_OPTIONS &&
             d.entries.size <= MAX_ENTRIES && d.periodDays.size <= MAX_PERIOD_DAYS && d.reminders.size <= MAX_REMINDERS) { "Copia demasiado grande" }
-        d.settings.forEach { (k, v) -> require(k.length <= MAX_NAME && v.length <= MAX_NAME * 10) { "Ajuste inválido" } }
+        d.settings.forEach { (k, v) -> require(k.length <= MAX_NAME && v.length <= MAX_TEXT) { "Ajuste inválido" } }
         val cats = HashMap<Long, Category>()
         for (c in d.categories) {
             require(c.id > 0 && cats.put(c.id, c) == null) { "Identificador de categoría inválido" }

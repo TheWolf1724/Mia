@@ -40,6 +40,17 @@ fun ongoingPeriod(periods: List<Period>, today: LocalDate, endedOn: LocalDate?):
             (endedOn == null || endedOn.isBefore(it.end))
     }
 
+/** Unos 4 años de reglas; caben de sobra en un ajuste de copia (BackupCodec.MAX_TEXT). */
+private const val MAX_DATES = 400
+private fun recent(dates: Set<LocalDate>) = dates.sorted().takeLast(MAX_DATES).joinToString(",")
+
+/** Restaurar una copia nunca relaja la privacidad que ya esté puesta en este móvil. */
+fun keepPrivacy(current: Settings, restored: Settings) = restored.copy(
+    lockEnabled = current.lockEnabled || restored.lockEnabled,
+    discreetNotifications = current.discreetNotifications || restored.discreetNotifications,
+    updateCheck = current.updateCheck && restored.updateCheck,
+)
+
 /** Ajustes <-> pares clave/valor. Las claves desconocidas se ignoran y los valores inválidos caen al valor por defecto. */
 object SettingsCodec {
     fun encode(s: Settings): Map<String, String> = buildMap {
@@ -62,9 +73,9 @@ object SettingsCodec {
         s.periodEndedOn?.let { put("periodEndedOn", it.toString()) }
         s.pregnancyAsked?.let { put("pregnancyAsked", it.toString()) }
         s.lastBackup?.let { put("lastBackup", it.toString()) }
-        if (s.confirmedLong.isNotEmpty()) put("confirmedLong", s.confirmedLong.joinToString(","))
+        if (s.confirmedLong.isNotEmpty()) put("confirmedLong", recent(s.confirmedLong))
         put("updateCheck", s.updateCheck.toString())
-        if (s.periodFromFlow.isNotEmpty()) put("periodFromFlow", s.periodFromFlow.joinToString(","))
+        if (s.periodFromFlow.isNotEmpty()) put("periodFromFlow", recent(s.periodFromFlow))
     }
 
     fun decode(m: Map<String, String>): Settings {

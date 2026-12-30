@@ -45,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import android.app.KeyguardManager
+import io.github.thewolf1724.mia.update.UpdateReceiver
 import io.github.thewolf1724.mia.update.Updater
 import java.time.Duration
 import java.time.Instant
@@ -158,6 +159,7 @@ private fun Root(activity: FragmentActivity) {
         return
     }
 
+    LaunchedEffect(s.updateCheck) { UpdateReceiver.setEnabled(activity.applicationContext, s.updateCheck) }
     LifecycleResumeEffect(s.updateCheck) {
         if (s.updateCheck) Updater.checkIfDue(activity)
         onPauseOrDispose {}

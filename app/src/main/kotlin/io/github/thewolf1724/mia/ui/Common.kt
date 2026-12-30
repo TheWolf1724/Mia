@@ -1,6 +1,10 @@
 package io.github.thewolf1724.mia.ui
 
+import android.content.ContentResolver
 import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
@@ -159,4 +163,14 @@ fun ConfirmDialog(title: String, text: String, confirm: String, onDismiss: () ->
         confirmButton = { TextButton({ onConfirm(); onDismiss() }) { Text(confirm) } },
         dismissButton = { TextButton(onDismiss) { Text("Cancelar") } },
     )
+}
+
+/** Solo un archivo recién creado está vacío; si el tamaño no se sabe, se da por hecho que tiene algo. */
+fun ContentResolver.isEmptyDocument(uri: Uri): Boolean = runCatching {
+    query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { it.moveToFirst() && !it.isNull(0) && it.getLong(0) == 0L }
+}.getOrNull() == true
+
+/** Retira el archivo que se acaba de crear en el selector, sin tocar nunca uno que ya existiera. */
+fun ContentResolver.deleteIfEmpty(uri: Uri) {
+    if (isEmptyDocument(uri)) runCatching { DocumentsContract.deleteDocument(this, uri) }
 }

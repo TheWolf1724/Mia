@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.thewolf1724.mia.BuildConfig
+import io.github.thewolf1724.mia.MiaApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
@@ -22,6 +23,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 /** Estado del actualizador; vive en el proceso y lo observan Hoy y Ajustes. */
 object Updater {
@@ -33,14 +36,12 @@ object Updater {
         internal set
 
     private val scope = MainScope()
-    private const val DAY = 24 * 60 * 60 * 1000L
-
-    /** Búsqueda automática: como mucho una vez al día. */
+    /** Al abrir MIA: si no se ha buscado desde las 15:00 más recientes (p. ej. móvil apagado a esa hora). */
     fun checkIfDue(context: Context) {
         val prefs = context.getSharedPreferences("update", Context.MODE_PRIVATE)
-        val since = System.currentTimeMillis() - prefs.getLong("checked", 0)
-        if (since in 0 until DAY && available != null) return
-        if (since in 0 until DAY && prefs.getBoolean("current", false)) return
+        val slot = lastUpdateSlot(LocalDateTime.now()).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val done = prefs.getLong("checked", 0) >= slot
+        if (done && (available != null || prefs.getBoolean("current", false))) return
         check(context, manual = false)
     }
 
@@ -80,14 +81,19 @@ object Updater {
         busy = true
         message = "Descargando…"
         scope.launch {
-            val error = withContext(Dispatchers.IO) {
+            val error = withContext<String?>(Dispatchers.IO) {
                 val apk = File(app.cacheDir, "update.apk")
                 try {
                     download(info, apk)
                     if (!sameApp(app, apk)) "El archivo descargado no es una versión legítima de MIA. No se ha instalado."
                     else {
-                        commit(app, apk)
-                        null
+                        val saved = runCatching { (app as MiaApp).repository.saveSnapshot() }.getOrDefault(false)
+                        if (!saved && isBigUpdate(BuildConfig.VERSION_NAME, info.versionName))
+                            "No se ha podido asegurar una copia de tus datos, así que no se ha actualizado."
+                        else {
+                            commit(app, apk)
+                            null
+                        }
                     }
                 } catch (e: Exception) {
                     "No se ha podido descargar la actualización."
@@ -103,7 +109,7 @@ object Updater {
     private fun download(info: UpdateInfo, target: File) {
         val digest = MessageDigest.getInstance("SHA-256")
         var total = 0L
-        get(info.apkUrl) { input ->
+        get(info.apkUrl, readTimeoutMs = 60_000) { input ->
             target.outputStream().use { out ->
                 val buffer = ByteArray(64 * 1024)
                 while (true) {

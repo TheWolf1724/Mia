@@ -1,7 +1,17 @@
 # Changelog
 Formato: Keep a Changelog. Versionado: SemVer.
 
-## [Sin publicar]
+## [0.5.0] - 2026-12-30
+### Corregido
+- La copia de seguridad dejaba de poder crearse con unos 180 días de flujo anotados.
+- Cancelar o fallar al exportar (copia o informe) ya no borra un archivo que existía.
+- Importar una copia no desactiva el bloqueo ni las notificaciones discretas.
+
+### Añadido
+- Copia automática cifrada dentro del móvil; tras una actualización grande se comprueba y se restaura lo que falte.
+
+### Cambiado
+- La búsqueda de actualizaciones es cada día a las 15:00, también con MIA cerrada (avisa con una notificación).
 
 ## [0.4.0] - 2026-12-30
 ### Añadido

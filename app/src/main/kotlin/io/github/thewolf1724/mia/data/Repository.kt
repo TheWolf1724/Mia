@@ -3,6 +3,7 @@ package io.github.thewolf1724.mia.data
 import android.content.Context
 import androidx.room.Room
 import androidx.room.withTransaction
+import io.github.thewolf1724.mia.BuildConfig
 import io.github.thewolf1724.mia.core.Category
 import io.github.thewolf1724.mia.core.CustomReminder
 import io.github.thewolf1724.mia.core.Entry
@@ -15,7 +16,10 @@ import io.github.thewolf1724.mia.engine.Period
 import io.github.thewolf1724.mia.security.BackupCrypto
 import io.github.thewolf1724.mia.security.DbKey
 import io.github.thewolf1724.mia.security.KeyLoss
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -31,6 +35,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import java.io.File
 import java.time.LocalDate
 
 /** Punto de entrada del módulo de datos. */
@@ -48,13 +53,33 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
         // La apertura (Keystore + SQLCipher) nunca bloquea el hilo principal.
         scope.launch {
             try {
-                lock.withLock { dbState.value = open() }
+                lock.withLock {
+                    val db = openOrRebuild()
+                    // Antes de que nadie escriba: comprobar que la actualización no se ha dejado nada.
+                    guard(db)
+                    dbState.value = db
+                }
                 ready.complete(Unit)
             } catch (e: Throwable) {
                 ready.completeExceptionally(e)
             }
         }
     }
+
+    private suspend fun openOrRebuild(): MiaDatabase = try {
+        open()
+    } catch (e: Exception) {
+        // Solo ante una base dañada o una migración fallida; un fallo pasajero del Keystore se propaga.
+        val cause = generateSequence<Throwable>(e) { it.cause }.joinToString(" ") { "${it.javaClass.simpleName} ${it.message}" }
+        val broken = listOf("migration", "Migration", "Corrupt", "NotADatabase", "not a database", "malformed").any { it in cause }
+        if (!broken || SnapshotStore.read(app) !is Stored.Valid) throw e
+        opening?.close()
+        // Se apartan sin borrar: con otro nombre, fuera del aviso de clave perdida.
+        DbKey.dbFiles(app).filter { it.exists() }.forEach { it.renameTo(File(it.parentFile, "${it.name}.failed")) }
+        open()
+    }
+
+    private var opening: MiaDatabase? = null
 
     private suspend fun open(): MiaDatabase {
         System.loadLibrary("sqlcipher")
@@ -64,6 +89,7 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
         val db = Room.databaseBuilder(app, MiaDatabase::class.java, DbKey.DB_NAME)
             .openHelperFactory(SupportOpenHelperFactory(passphrase))
             .build()
+        opening = db
         seed(db)
         return db
     }
@@ -87,9 +113,90 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
     override suspend fun awaitOpen() = ready.await()
 
     /** Ejecuta escrituras en exclusiva, fuera del hilo principal y con la base ya abierta. */
-    private suspend fun <T> withDb(block: suspend (MiaDatabase) -> T): T = withContext(Dispatchers.IO) {
+    private suspend fun <T> withDb(writes: Boolean = true, block: suspend (MiaDatabase) -> T): T = withContext(Dispatchers.IO) {
         ready.await()
-        lock.withLock { block(dbState.value ?: throw IllegalStateException("Base de datos no disponible")) }
+        lock.withLock {
+            val db = dbState.value ?: throw IllegalStateException("Base de datos no disponible")
+            if (writes) SnapshotStore.markStale(app)
+            block(db)
+        }.also { if (writes) scheduleSnapshot() }
+    }
+
+    // ---- Copia automática ----
+
+    /** Si la comprobación falla no se vuelve a escribir la copia: la buena se conserva para el siguiente arranque. */
+    @Volatile private var snapshotAllowed = false
+    private var snapshotJob: Job? = null
+
+    private suspend fun guard(db: MiaDatabase) {
+        try {
+            var now = readAll(db)
+            when (val stored = SnapshotStore.read(app)) {
+                is Stored.Valid -> {
+                    val saved = upgradeSnapshot(stored.snapshot)
+                    if (needsRestore(saved, now, BuildConfig.VERSION_NAME, SnapshotStore.checkedVersion(app), SnapshotStore.isStale(app))) {
+                        replaceAll(db, mergeSnapshot(saved.data, now))
+                        now = readAll(db)
+                        KeyLoss.dismiss(app) // recuperados: no hay nada que contar
+                    }
+                }
+                // Con la base vacía no se toca: quizá en el siguiente arranque sí se pueda leer.
+                Stored.Unreadable -> if (now.isBlank()) return else SnapshotStore.setAside(app)
+                Stored.Absent -> Unit
+            }
+            // Antes de escribir: aunque falle la escritura, esta versión no vuelve a comparar.
+            SnapshotStore.setChecked(app, BuildConfig.VERSION_NAME)
+            snapshotAllowed = true
+            if (!now.isBlank()) SnapshotStore.write(app, BuildConfig.VERSION_NAME, now)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // Nunca impide abrir la app.
+        }
+    }
+
+    private fun scheduleSnapshot() {
+        snapshotJob?.cancel()
+        snapshotJob = scope.launch { delay(1_500); saveSnapshot() }
+    }
+
+    override suspend fun saveSnapshot(): Boolean = withContext(Dispatchers.IO) {
+        ready.await()
+        lock.withLock {
+            val db = dbState.value
+            db != null && snapshotAllowed && runCatching {
+                val data = readAll(db)
+                if (!data.isBlank()) SnapshotStore.write(app, BuildConfig.VERSION_NAME, data)
+            }.isSuccess
+        }
+    }
+
+    private suspend fun readAll(db: MiaDatabase): BackupData = db.withTransaction {
+        val dao = db.dao()
+        BackupData(
+            settings = dao.settings().associate { it.key to it.value },
+            categories = dao.categories().map { it.toModel() },
+            options = dao.options().map { it.toModel() },
+            entries = dao.allEntries().map { it.toModel() },
+            periodDays = dao.periodDays().mapTo(LinkedHashSet()) { LocalDate.ofEpochDay(it) },
+            reminders = dao.reminders().map { it.toModel() },
+        )
+    }
+
+    private suspend fun replaceAll(db: MiaDatabase, data: BackupData) {
+        db.withTransaction {
+            val dao = db.dao()
+            val current = SettingsCodec.decode(dao.settings().associate { it.key to it.value })
+            dao.clearEntries(); dao.clearOptions(); dao.clearCategories()
+            dao.clearPeriodDays(); dao.clearReminders(); dao.clearSettings()
+            dao.putSettings(SettingsCodec.encode(keepPrivacy(current, SettingsCodec.decode(data.settings))).map { SettingRow(it.key, it.value) })
+            dao.putCategories(data.categories.map { it.toRow() })
+            data.options.chunked(500).forEach { dao.putOptions(it.map { o -> o.toRow() }) }
+            data.entries.chunked(500).forEach { dao.putEntries(it.map { e -> e.toRow() }) }
+            data.periodDays.chunked(500).forEach { dao.addPeriodDays(it.map { d -> PeriodDayRow(d.toEpochDay()) }) }
+            dao.putReminders(data.reminders.map { it.toRow() })
+        }
+        seed(db) // copias de versiones anteriores: completar el catálogo
     }
 
     private fun <T> live(query: (MiaDao) -> Flow<T>): Flow<T> =
@@ -250,19 +357,7 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
         require(BackupCrypto.isAcceptablePassphrase(passphrase)) {
             "La frase de paso debe tener al menos ${BackupCrypto.MIN_PASSPHRASE_CHARS} caracteres o ${BackupCrypto.MIN_PASSPHRASE_WORDS} palabras"
         }
-        val plain = withDb { db ->
-            db.withTransaction {
-                val dao = db.dao()
-                BackupCodec.encode(BackupData(
-                    settings = dao.settings().associate { it.key to it.value },
-                    categories = dao.categories().map { it.toModel() },
-                    options = dao.options().map { it.toModel() },
-                    entries = dao.allEntries().map { it.toModel() },
-                    periodDays = dao.periodDays().mapTo(LinkedHashSet()) { LocalDate.ofEpochDay(it) },
-                    reminders = dao.reminders().map { it.toModel() },
-                ))
-            }
-        }
+        val plain = withDb(writes = false) { db -> BackupCodec.encode(readAll(db)) }
         return try {
             withContext(Dispatchers.Default) { BackupCrypto.encrypt(plain, passphrase) }
         } finally { plain.fill(0) }
@@ -274,20 +369,7 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
             val plain = BackupCrypto.decrypt(data, passphrase)
             try { BackupCodec.decode(plain) } finally { plain.fill(0) }
         }
-        withDb { db ->
-            db.withTransaction {
-                val dao = db.dao()
-                dao.clearEntries(); dao.clearOptions(); dao.clearCategories()
-                dao.clearPeriodDays(); dao.clearReminders(); dao.clearSettings()
-                dao.putSettings(SettingsCodec.encode(SettingsCodec.decode(backup.settings)).map { SettingRow(it.key, it.value) })
-                dao.putCategories(backup.categories.map { it.toRow() })
-                backup.options.chunked(500).forEach { dao.putOptions(it.map { o -> o.toRow() }) }
-                backup.entries.chunked(500).forEach { dao.putEntries(it.map { e -> e.toRow() }) }
-                backup.periodDays.chunked(500).forEach { dao.addPeriodDays(it.map { d -> PeriodDayRow(d.toEpochDay()) }) }
-                dao.putReminders(backup.reminders.map { it.toRow() })
-            }
-            seed(db) // copias de versiones anteriores: completar el catálogo
-        }
+        withDb { db -> replaceAll(db, backup) }
         KeyLoss.dismiss(app) // restaurada la copia, los restos ilegibles ya no sirven
     }
 
@@ -296,6 +378,9 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
         lock.withLock {
             dbState.value?.close()
             dbState.value = null
+            // «Borrar todo» incluye la copia automática y su clave.
+            snapshotJob?.cancel()
+            SnapshotStore.delete(app)
             app.deleteDatabase(DbKey.DB_NAME)
             DbKey.dbFiles(app).forEach { it.delete() }
             DbKey.destroy(app) // borrado criptográfico (SEC-STO-08)

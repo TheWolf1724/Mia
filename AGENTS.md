@@ -16,5 +16,7 @@
 - Compilar SIEMPRE con límites de recursos (ver INSTRUCTIONS.md): un build sin límites ya colgó el PC.
 - Documentar todo: cada decisión en docs/decisiones/, cada cambio en CHANGELOG.md, estado en PUNTO-DE-CONTINUACION.md.
 - Conservar solo las dos últimas versiones del APK (lo hace `release.sh`).
+- Los cambios grandes suben el segundo número de versión: es lo que activa la comprobación contra la copia automática.
+  Si una migración transforma datos a propósito, debe adaptar antes la copia (data/Snapshot.kt) o la desharía.
 - Antes de cada push: comprobar que no van tokens, claves, datos personales ni `analisis-local/`.
 - No lanzar el emulador de Android ni máquinas virtuales en el equipo de desarrollo.

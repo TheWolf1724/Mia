@@ -1,9 +1,14 @@
 # Punto de continuación (30 dic 2026)
-**0.4.0:** actualizador y auditoría 1-10, 12-14, 16, 17, 23, 25-28. Verificado solo con tests de JVM.
+**Publicada 0.5.0:** búsqueda a las 15:00, arreglos de las copias y copia automática (decisión 0004).
+**En curso (pedido por el usuario):** auditoría de seguridad, robustez, batería, usabilidad, aprendizaje en el
+dispositivo y base científica citada (nada inventado).
 
 **Pendiente:**
-1. Probar en un móvil: instalar 0.4.0, pantallas nuevas y una actualización real (publicar 0.4.1 y aceptarla).
-2. Auditoría: 15 (historial de modos, exige migración), 18-22, 24 (test de migración), 29, 30 y el resto de 11.
-3. Guardar fuera del PC `~/Documents/MIA-firma/` (clave del APK y del manifiesto).
+1. Probar en móvil. La nota vacía perdió texto al escribir muy rápido por adb (sin confirmar con dedos).
+2. Informe: «Regla media» muestra el valor indicado si aún no hay duraciones. Letra 1.5: «Calendario» se recorta.
+3. Informes de los cuatro agentes: predicción (LH de hoy, ovulación tardía), avisos, bloqueo, licencias, SQLCipher.
+4. Restauración tras subir de versión: cubierta solo por tests de JVM.
+5. Guardar fuera del PC `~/Documents/MIA-firma/`.
 
-Compilar solo con `./build.sh`. NO usar el emulador en este equipo (dos apagados el 30 dic).
+Compilar solo con `./build.sh`. Emulador: solo si el usuario lo pide, con 2 núcleos, CPU al 120 %, gráficos por
+software y vigilante de temperatura; nunca a la vez que una compilación.

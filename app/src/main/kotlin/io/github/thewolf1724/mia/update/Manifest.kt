@@ -45,15 +45,15 @@ internal fun readManifest(data: ByteArray, signature: ByteArray, publicKey: Stri
 internal fun allowed(url: URL) = url.protocol == "https" && url.host in HOSTS
 
 /** GET siguiendo a mano las redirecciones, todas ellas dentro de la lista de servidores de GitHub. */
-internal fun <T> get(address: String, read: (InputStream) -> T): T {
+internal fun <T> get(address: String, readTimeoutMs: Int = 8_000, read: (InputStream) -> T): T {
     var url = URL(address)
     repeat(5) {
         if (!allowed(url)) throw IOException("Servidor no permitido")
         val connection = url.openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
-            connection.connectTimeout = 15_000
-            connection.readTimeout = 30_000
+            connection.connectTimeout = if (readTimeoutMs > 8_000) 15_000 else 4_000
+            connection.readTimeout = readTimeoutMs
             connection.useCaches = false
             connection.setRequestProperty("User-Agent", "MIA")
             when (val status = connection.responseCode) {

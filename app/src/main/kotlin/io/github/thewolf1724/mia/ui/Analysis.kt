@@ -69,6 +69,7 @@ fun AnalysisScreen(today: LocalDate) {
             val notes = withNotes
             val app = context.applicationContext
             appScope.launch {
+                val wasEmpty = withContext(Dispatchers.IO) { app.contentResolver.isEmptyDocument(uri) }
                 val ok = withContext(Dispatchers.IO) {
                     // Se lee de la base, no de la pantalla: tras girar el móvil la pantalla puede estar aún vacía.
                     runCatching {
@@ -81,7 +82,7 @@ fun AnalysisScreen(today: LocalDate) {
                             symptomsByPhase(logged, all, cats, opts, prefs.lutealLength ?: 13), cats, opts, logged, notes)
                         app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }.isSuccess
                 }
-                if (!ok) runCatching { DocumentsContract.deleteDocument(app.contentResolver, uri) }
+                if (!ok && wasEmpty) runCatching { DocumentsContract.deleteDocument(app.contentResolver, uri) }
                 app.toast(if (ok) "Informe guardado" else "No se ha podido guardar el informe")
             }
         }

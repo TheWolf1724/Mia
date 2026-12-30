@@ -44,6 +44,7 @@ class ActionReceiver : BroadcastReceiver() {
         if (intent.action != LATER) Reminders.cancelLater(context)
         Notifications.cancelPeriod(context)
         Reminders.update(context)
+        repo.saveSnapshot()
     }
 
     internal companion object {

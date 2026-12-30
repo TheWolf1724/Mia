@@ -75,7 +75,7 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
         }
         UpdateCard()
         Group("Actualizaciones") {
-            SwitchRow("Buscar actualizaciones", s.updateCheck, "Una vez al día. GitHub solo ve tu dirección IP",
+            SwitchRow("Buscar actualizaciones", s.updateCheck, "Cada día a las 15:00",
                 Icons.Rounded.SystemUpdate) { on -> context.write { updateSettings { it.copy(updateCheck = on) } } }
             RowDivider()
             NavRow("Buscar ahora", Icons.Rounded.Refresh, Updater.message ?: "Versión ${BuildConfig.VERSION_NAME}",
@@ -260,13 +260,14 @@ private fun Backup() {
             "Frase para la copia", PASSPHRASE_RULE + " Apúntala: no se puede recuperar.", repeat = true,
             onDismiss = {
                 exportTo = null
-                runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                context.contentResolver.deleteIfEmpty(uri)
             },
         ) { pass ->
             exportTo = null
             val app = context.applicationContext as MiaApp
             BackupState.busy = true
             appScope.launch {
+                val wasEmpty = app.contentResolver.isEmptyDocument(uri)
                 val ok = try {
                     val data = app.repository.exportBackup(pass)
                     withContext(Dispatchers.IO) { app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(data) } }
@@ -280,7 +281,8 @@ private fun Backup() {
                     pass.fill('\u0000')
                     BackupState.busy = false
                 }
-                if (!ok) runCatching { DocumentsContract.deleteDocument(app.contentResolver, uri) }
+                // Un archivo nuevo a medio escribir se retira; uno que ya existía no se borra nunca.
+                if (!ok && wasEmpty) runCatching { DocumentsContract.deleteDocument(app.contentResolver, uri) }
                 app.toast(if (ok) "Copia guardada" else "No se ha podido crear la copia")
             }
         }

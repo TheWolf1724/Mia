@@ -116,6 +116,21 @@ class BackupTest {
         reminders = listOf(CustomReminder(5, "Pastilla", 21, 30, setOf(1, 3, 5), enabled = false)),
     )
 
+    @Test fun yearsOfFlowDatesStillExport() {
+        val dates = (0 until 1000).map { LocalDate.of(2020, 1, 1).plusDays(it.toLong()) }.toSet()
+        val data = sample().copy(settings = SettingsCodec.encode(Settings(periodFromFlow = dates, confirmedLong = dates)))
+        val restored = BackupCodec.decode(BackupCodec.encode(data))
+        val kept = SettingsCodec.decode(restored.settings).periodFromFlow
+        assertEquals(400, kept.size)
+        assertTrue(dates.maxOf { it } in kept)
+    }
+
+    @Test fun restoringNeverRelaxesPrivacy() {
+        val merged = keepPrivacy(Settings(lockEnabled = true, updateCheck = false), Settings(discreetNotifications = false))
+        assertTrue(merged.lockEnabled && merged.discreetNotifications)
+        assertFalse(merged.updateCheck)
+    }
+
     @Test fun codecRoundTrip() = assertEquals(sample(), BackupCodec.decode(BackupCodec.encode(sample())))
 
     @Test fun encryptedRoundTrip() {
