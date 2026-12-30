@@ -44,6 +44,9 @@ android {
     lint { abortOnError = false }
 }
 
+// Esquema de cada versión de la base (se guarda en git; lo usan los tests de migración).
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+
 dependencies {
     implementation(project(":engine"))
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))

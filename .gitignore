@@ -34,3 +34,6 @@ analisis-local/
 *.swp
 *~
 *.log
+
+# Token de GitHub: solo local, NUNCA se sube
+.env.github

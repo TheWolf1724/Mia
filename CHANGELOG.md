@@ -2,6 +2,15 @@
 Formato: Keep a Changelog. Versionado: SemVer.
 
 ## [Sin publicar]
+### Corregido
+- El día siguiente a marcar la regla se pregunta si continúa; una regla de un solo día no enseña la duración.
+- Los ciclos largos (hasta 90 días) se aprenden en lugar de tratarse siempre como olvidos.
+- La respuesta a un aviso se apunta en el día del aviso, y el aviso caduca a medianoche.
+- Quitar el flujo quita la marca de regla que había puesto; desmarcar la regla borra su flujo.
+- El informe para el médico ya no puede salir vacío al girar el móvil.
+- La fecha de hoy cambia a medianoche con la app abierta.
+- No se habla de retraso dentro del margen previsto, ni se calcula ventana fértil sin registros recientes.
+- Reglas separadas menos de 10 días cuentan como una sola en todas las pantallas.
 ### Añadido
 - Estructura del proyecto, reglas para agentes, instrucciones y documentación inicial.
 - Integración de módulos y revisión de seguridad (docs/revision-seguridad.md): fecha prevista única para UI y

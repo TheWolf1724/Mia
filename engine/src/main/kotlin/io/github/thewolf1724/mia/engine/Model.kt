@@ -5,7 +5,7 @@ import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 import kotlin.math.ln
 
-internal const val ALGO_VERSION = "0.1.0"
+internal const val ALGO_VERSION = "0.2.0"
 
 /** Calidad de un ciclo cerrado (diseño §2 y §5). */
 internal enum class Quality(val q: Double) {
@@ -22,6 +22,8 @@ internal data class Labeling(
     val halfLife: Double,
     /** Para ciclos MISSED: k más probable (2 o 3). */
     val missedK: Map<Int, Int>,
+    /** Referencia de partida; se recentra si los ciclos resultan ser largos de forma sostenida. */
+    val prior: Nig,
 )
 
 internal object LengthModel {
@@ -56,20 +58,34 @@ internal object LengthModel {
         val labels = ArrayList<Quality>(lengths.size)
         val missedK = HashMap<Int, Int>()
         var change = -1
+        var base = prior
         fun hAt(i: Int) = if (change >= 0 && i - change < 6) baseHalfLife / 2 else baseHalfLife
         for (j in lengths.indices) {
             val l = lengths[j]
             val validIdx = labels.indices.filter { labels[it] == Quality.VALID }
-            val post = fit(lengths.subList(0, j), labels, prior, hAt(j))
+            val post = fit(lengths.subList(0, j), labels, base, hAt(j))
             if (l > 120) { labels += Quality.EXCLUDED; continue }
             // 1) ¿olvido de registro?
             val missed = if (validIdx.size >= 3) {
                 val (k, p) = missedCheck(l, post)
                 if (k >= 2 && p >= 0.8) k else 0
-            } else if (l > 50) {
+            } else if (l > maxOf(50.0, 1.6 * prior.mu)) {
                 maxOf(2, Math.round(l / prior.mu).toInt()).coerceAtMost(3)
             } else 0
-            if (missed > 0) { labels += Quality.MISSED; missedK[j] = missed; continue }
+            if (missed > 0) {
+                labels += Quality.MISSED; missedK[j] = missed
+                // Tres «olvidos» seguidos y parecidos no son olvidos: es un patrón de ciclos largos.
+                val run = (j downTo 0).takeWhile { labels[it] == Quality.MISSED }
+                val last = run.take(3).map { lengths[it] }
+                if (last.size == 3 && last.max() <= 90 && last.max() - last.min() <= last.min() * 0.2) {
+                    fun similar(i: Int) = lengths[i] <= 90 && abs(lengths[i] - l) <= l * 0.2
+                    labels.indices.filter { labels[it] == Quality.VALID && !similar(it) }.forEach { labels[it] = Quality.ATYPICAL }
+                    run.filter(::similar).forEach { labels[it] = Quality.VALID; missedK.remove(it) }
+                    base = prior.copy(mu = median(last.map { it.toDouble() }.sorted()))
+                    change = j
+                }
+                continue
+            }
             // 2) ¿atípico? (puntuación robusta sobre los últimos ≤12 válidos)
             var atypical = l < 15 || l > 90
             if (!atypical && validIdx.size >= 4) {
@@ -89,7 +105,7 @@ internal object LengthModel {
                 }
             }
         }
-        return Labeling(labels, change, hAt(lengths.size - 1), missedK)
+        return Labeling(labels, change, hAt(lengths.size - 1), missedK, base)
     }
 
     private fun median(sorted: List<Double>): Double {

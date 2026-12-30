@@ -31,7 +31,19 @@ class PeriodDerivationTest {
         assertEquals(listOf(Period(d(0), d(5))), derivePeriods(listOf(d(0), d(1), d(3), d(4), d(5))))
 
     @Test fun twoDayGapSplits() =
-        assertEquals(listOf(Period(d(0), d(1)), Period(d(4), d(5))), derivePeriods(listOf(d(0), d(1), d(4), d(5))))
+        assertEquals(listOf(Period(d(0), d(1)), Period(d(12), d(13))), derivePeriods(listOf(d(0), d(1), d(12), d(13))))
+
+    @Test fun closeStartsAreTheSamePeriod() =
+        assertEquals(listOf(Period(d(0), d(4))), derivePeriods(listOf(d(0), d(1), d(4))))
+
+    @Test fun ongoingPeriodIsAskedTheNextDaysOnly() {
+        val periods = listOf(Period(d(0), d(0)))
+        assertEquals(periods[0], ongoingPeriod(periods, d(1), null))
+        assertEquals(periods[0], ongoingPeriod(periods, d(2), null))
+        assertEquals(null, ongoingPeriod(periods, d(0), null))
+        assertEquals(null, ongoingPeriod(periods, d(3), null))
+        assertEquals(null, ongoingPeriod(periods, d(1), d(0)))
+    }
 
     @Test fun unorderedInputAndSeveralCycles() {
         val days = (28..32).map(::d) + (0..4).map(::d) + (57..60).map(::d) + listOf(d(2))
@@ -45,7 +57,8 @@ class SettingsCodecTest {
     @Test fun roundTrip() {
         val s = Settings(onboardingDone = true, mode = Mode.TRYING, typicalCycle = 30, typicalPeriod = 6, lutealLength = 13,
             birthYear = 1995, showFertile = false, lockEnabled = true, periodReminderTimes = listOf(480, 1200),
-            dailyReminder = true, dailyReminderTime = 600, fertileReminder = true, periodSnoozedUntil = LocalDate.of(2026, 3, 4))
+            dailyReminder = true, dailyReminderTime = 600, fertileReminder = true, periodSnoozedUntil = LocalDate.of(2026, 3, 4),
+            periodEndedOn = LocalDate.of(2026, 3, 1), periodFromFlow = setOf(LocalDate.of(2026, 3, 2), LocalDate.of(2026, 3, 3)))
         assertEquals(s, SettingsCodec.decode(SettingsCodec.encode(s)))
         assertEquals(Settings(), SettingsCodec.decode(SettingsCodec.encode(Settings())))
     }

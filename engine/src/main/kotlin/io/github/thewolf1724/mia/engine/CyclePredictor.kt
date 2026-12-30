@@ -34,7 +34,7 @@ object CyclePredictor {
 
         // ---- Longitud de ciclo (§4, §5) ----
         val prior = LengthModel.prior(
-            mu0 = input.typicalCycle?.coerceIn(18, 60)?.toDouble()
+            mu0 = input.typicalCycle?.coerceIn(18, 90)?.toDouble()
                 ?: when { teen -> 30.0; age != null && age >= 40 -> 28.0; else -> 29.0 },
             kappa0 = if (input.typicalCycle != null) 1.0 else 0.6,
             alpha0 = if (peri || teen) 2.0 else 3.0,
@@ -42,7 +42,7 @@ object CyclePredictor {
         val baseH = if (peri || mode == Mode.POSTPARTUM) 6.0 else 12.0
         val lengths = starts.zipWithNext { a, b -> days(a, b) }
         val labeling = LengthModel.label(lengths, prior, baseH)
-        val post = LengthModel.fit(lengths, labeling.labels, prior, labeling.halfLife)
+        val post = LengthModel.fit(lengths, labeling.labels, labeling.prior, labeling.halfLife)
         val used = labeling.labels.count { it.q > 0 }
         val atypical = labeling.labels.count { it == Quality.ATYPICAL }
         val missed = labeling.labels.count { it == Quality.MISSED }
@@ -50,7 +50,7 @@ object CyclePredictor {
 
         // ---- Duración del sangrado (§4.6) ----
         val closed = periods.filter { it.end.isBefore(today) }
-        val durations = closed.map { days(it.start, it.end) + 1 }.filter { it in 1..15 }
+        val durations = closed.map { days(it.start, it.end) + 1 }.filter { it in 2..15 }
         val durPost = posterior(
             Nig(input.typicalPeriod?.coerceIn(1, 12)?.toDouble() ?: 5.0, 1.0, 3.0, 4.0),
             durations.map { it.toDouble() },
@@ -157,7 +157,9 @@ object CyclePredictor {
         }
 
         // ---- Ovulación y ventana fértil (§7) ----
-        val calendarOvulation = mode == Mode.CYCLE || mode == Mode.TRYING
+        val stale = d > maxOf(90.0, t.quantile(0.975))
+        if (stale) notices += "Hace mucho que no registras una regla: la ventana fértil está en pausa hasta que te pongas al día."
+        val calendarOvulation = (mode == Mode.CYCLE || mode == Mode.TRYING) && !stale
         val currentConfirmed = Ovulation.detect(lastStart, today.plusDays(1), input.temperatures, input.lhPositive)
         val upcoming = (0 until HORIZON).map { k ->
             val start = lastStart.plusDays(offsets[k].toLong())

@@ -16,7 +16,11 @@ import java.time.temporal.ChronoUnit
  * así que «hoy es el día previsto» y «llevas N días de retraso» significan lo mismo en todas partes.
  * En [forecast], el próximo periodo se alinea con esa fecha mientras no haya retraso.
  */
-data class Outlook(val forecast: Forecast, val expectedPeriod: LocalDate?, val daysLate: Int)
+data class Outlook(
+    val forecast: Forecast, val expectedPeriod: LocalDate?, val daysLate: Int,
+    /** Pasada la fecha prevista pero aún dentro del margen del 80 %: todavía no es un retraso. */
+    val withinMargin: Boolean = false,
+)
 
 /** Predicción viva: única forma de construir la entrada del motor (la usan la UI y los recordatorios). */
 fun MiaRepository.forecast(today: LocalDate = LocalDate.now()): Flow<Forecast> = outlook(today).map { it.forecast }
@@ -41,8 +45,8 @@ fun buildOutlook(input: EngineInput, today: LocalDate): Outlook {
     val last = input.periods.filter { !it.start.isAfter(today) }.maxByOrNull { it.start }
         ?: return Outlook(current.copy(daysLate = 0), null, 0)
     val baseDay = minOf(last.end, today)
-    val expected = CyclePredictor.predict(input, baseDay).upcoming.firstOrNull()?.periodStart
-        ?.takeIf { current.upcoming.isNotEmpty() }
+    val base = CyclePredictor.predict(input, baseDay).upcoming.firstOrNull()?.takeIf { current.upcoming.isNotEmpty() }
+    val expected = base?.periodStart
         ?: return Outlook(current.copy(daysLate = 0), null, 0)
     val late = ChronoUnit.DAYS.between(expected, today).toInt().coerceAtLeast(0)
     val aligned = if (late == 0 && current.upcoming.isNotEmpty()) {
@@ -56,5 +60,5 @@ fun buildOutlook(input: EngineInput, today: LocalDate): Outlook {
         )
         current.copy(upcoming = listOf(fixed) + current.upcoming.drop(1), daysLate = 0)
     } else current.copy(daysLate = late)
-    return Outlook(aligned, expected, late)
+    return Outlook(aligned, expected, late, withinMargin = late > 0 && !today.isAfter(base.range80.to))
 }

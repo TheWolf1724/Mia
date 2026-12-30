@@ -44,7 +44,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.delay
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -93,6 +97,13 @@ private fun Root(activity: FragmentActivity) {
     var logOpen by rememberSaveable { mutableStateOf(false) }
     var logDay by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
     var today by remember { mutableStateOf(LocalDate.now()) }
+    LaunchedEffect(today) {
+        val midnight = today.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant()
+        delay(Duration.between(Instant.now(), midnight).toMillis().coerceAtLeast(0) + 1_000)
+        val now = LocalDate.now()
+        if (logDay == today.toEpochDay()) logDay = now.toEpochDay()
+        today = now
+    }
     LifecycleResumeEffect(Unit) {
         val now = LocalDate.now()
         if (now != today) {

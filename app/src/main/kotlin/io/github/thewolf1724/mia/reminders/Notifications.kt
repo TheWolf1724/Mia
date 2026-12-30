@@ -8,7 +8,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import io.github.thewolf1724.mia.R
+import java.time.Duration
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 internal object Notifications {
     private const val CHANNEL = "reminders"
@@ -55,6 +57,8 @@ internal object Notifications {
             .setContentText(body)
             .setContentIntent(open)
             .setAutoCancel(true)
+            // Un aviso de hoy deja de tener sentido mañana.
+            .setTimeoutAfter(Duration.between(LocalDateTime.now(), LocalDate.now().plusDays(1).atStartOfDay()).toMillis())
 
         val notification = builder(if (discreet) "MIA" else title, if (discreet) neutralText else text)
         if (discreet) {
@@ -67,7 +71,9 @@ internal object Notifications {
             Notification.Action.Builder(
                 null, label,
                 PendingIntent.getBroadcast(
-                    context, 0, Intent(context, ActionReceiver::class.java).setAction(name),
+                    context, 0,
+                    Intent(context, ActionReceiver::class.java).setAction(name)
+                        .putExtra(ActionReceiver.EXTRA_DATE, LocalDate.now().toEpochDay()),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 ),
             ).apply {

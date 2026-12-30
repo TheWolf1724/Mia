@@ -104,7 +104,7 @@ interface MiaDao {
 
 @Database(
     entities = [CategoryRow::class, OptionRow::class, EntryRow::class, PeriodDayRow::class, ReminderRow::class, SettingRow::class],
-    version = 1, exportSchema = false,
+    version = 1, exportSchema = true,
 )
 abstract class MiaDatabase : RoomDatabase() {
     abstract fun dao(): MiaDao

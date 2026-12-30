@@ -41,6 +41,10 @@ data class Settings(
     val fertileReminder: Boolean = false,
     /** Hasta esta fecha (incluida) no se insiste con la regla. */
     val periodSnoozedUntil: LocalDate? = null,
+    /** Último día de la regla que se ha confirmado como terminada. */
+    val periodEndedOn: LocalDate? = null,
+    /** Días marcados como regla solo por anotar flujo: se desmarcan si se quita ese flujo. */
+    val periodFromFlow: Set<LocalDate> = emptySet(),
 )
 
 /** Claves estables de categorías/opciones preconfiguradas que usa la lógica. */

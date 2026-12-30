@@ -34,6 +34,7 @@ import io.github.thewolf1724.mia.ui.icons.IconRefs
 import io.github.thewolf1724.mia.core.*
 import io.github.thewolf1724.mia.engine.Forecast
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -65,11 +66,20 @@ fun AnalysisScreen(today: LocalDate) {
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
         Session.pickerSince = 0L
         if (uri != null) {
-            val text = report(today, settings, forecast, rows, byPhase, categories, options, entries, withNotes)
+            val notes = withNotes
             val app = context.applicationContext
             appScope.launch {
                 val ok = withContext(Dispatchers.IO) {
-                    runCatching { app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }.isSuccess
+                    // Se lee de la base, no de la pantalla: tras girar el móvil la pantalla puede estar aún vacía.
+                    runCatching {
+                        val all = repo.periods.first()
+                        val cats = repo.categories.first()
+                        val opts = repo.options.first()
+                        val logged = repo.entries(today.minusYears(3), today).first()
+                        val prefs = repo.settings.first()
+                        val text = report(today, prefs, repo.forecast(today).first(), cycleRows(all),
+                            symptomsByPhase(logged, all, cats, opts, prefs.lutealLength ?: 13), cats, opts, logged, notes)
+                        app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }.isSuccess
                 }
                 if (!ok) runCatching { DocumentsContract.deleteDocument(app.contentResolver, uri) }
                 app.toast(if (ok) "Informe guardado" else "No se ha podido guardar el informe")

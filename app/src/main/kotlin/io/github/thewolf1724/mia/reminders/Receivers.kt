@@ -30,9 +30,11 @@ class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = Reminders.async(this) {
         val repo = (context.applicationContext as MiaApp).repository
         val today = LocalDate.now()
+        // El día al que se refería el aviso, aunque se responda más tarde.
+        val asked = intent.getLongExtra(EXTRA_DATE, today.toEpochDay()).let(LocalDate::ofEpochDay)
         when (intent.action) {
-            YES -> repo.setPeriodDay(today, true)
-            NOT_YET -> repo.updateSettings { it.copy(periodSnoozedUntil = today) }
+            YES -> repo.setPeriodDay(asked, true)
+            NOT_YET -> repo.updateSettings { it.copy(periodSnoozedUntil = maxOf(asked, it.periodSnoozedUntil ?: asked)) }
             LATER -> Reminders.remindLater(context, LocalDateTime.now().plusHours(2))
             SILENCE -> {
                 val until = (Reminders.snapshot(context).expectedPeriod ?: today).plusDays(MAX_LATE_DAYS)
@@ -45,6 +47,7 @@ class ActionReceiver : BroadcastReceiver() {
     }
 
     internal companion object {
+        const val EXTRA_DATE = "date"
         const val YES = "io.github.thewolf1724.mia.YES"
         const val NOT_YET = "io.github.thewolf1724.mia.NOT_YET"
         const val LATER = "io.github.thewolf1724.mia.REMIND_LATER"

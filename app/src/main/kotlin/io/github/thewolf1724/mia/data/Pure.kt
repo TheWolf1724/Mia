@@ -10,6 +10,9 @@ import java.time.LocalDate
 /** Hueco máximo de días sin marcar que no parte un periodo (1 día suelto sin marcar se considera olvido). */
 const val MAX_GAP_INSIDE_PERIOD = 1
 
+/** Dos inicios a menos de estos días son la misma regla (igual que el motor). */
+const val MIN_DAYS_BETWEEN_PERIODS = 10
+
 /** Agrupa los días marcados como regla en periodos ordenados por inicio. */
 fun derivePeriods(days: Collection<LocalDate>): List<Period> {
     if (days.isEmpty()) return emptyList()
@@ -18,12 +21,24 @@ fun derivePeriods(days: Collection<LocalDate>): List<Period> {
     var start = sorted[0]
     var end = sorted[0]
     for (d in sorted.drop(1)) {
-        if (d.toEpochDay() - end.toEpochDay() <= MAX_GAP_INSIDE_PERIOD + 1) end = d
+        if (d.toEpochDay() - end.toEpochDay() <= MAX_GAP_INSIDE_PERIOD + 1 ||
+            d.toEpochDay() - start.toEpochDay() < MIN_DAYS_BETWEEN_PERIODS) end = d
         else { out += Period(start, end); start = d; end = d }
     }
     out += Period(start, end)
     return out
 }
+
+/**
+ * Regla en curso sin marcar hoy: la última acabó ayer o anteayer, no se ha confirmado su fin y aún cabe
+ * dentro de una duración normal. Devuelve ese periodo, o null si no hay nada que preguntar.
+ */
+fun ongoingPeriod(periods: List<Period>, today: LocalDate, endedOn: LocalDate?): Period? =
+    periods.lastOrNull { !it.start.isAfter(today) }?.takeIf {
+        val sinceEnd = today.toEpochDay() - it.end.toEpochDay()
+        sinceEnd in 1..MAX_GAP_INSIDE_PERIOD + 1L && today.toEpochDay() - it.start.toEpochDay() < MIN_DAYS_BETWEEN_PERIODS &&
+            (endedOn == null || endedOn.isBefore(it.end))
+    }
 
 /** Ajustes <-> pares clave/valor. Las claves desconocidas se ignoran y los valores inválidos caen al valor por defecto. */
 object SettingsCodec {
@@ -44,6 +59,8 @@ object SettingsCodec {
         put("dailyReminderTime", s.dailyReminderTime.toString())
         put("fertileReminder", s.fertileReminder.toString())
         s.periodSnoozedUntil?.let { put("periodSnoozedUntil", it.toString()) }
+        s.periodEndedOn?.let { put("periodEndedOn", it.toString()) }
+        if (s.periodFromFlow.isNotEmpty()) put("periodFromFlow", s.periodFromFlow.joinToString(","))
     }
 
     fun decode(m: Map<String, String>): Settings {
@@ -70,6 +87,9 @@ object SettingsCodec {
             dailyReminderTime = int("dailyReminderTime", 0 until 1440) ?: d.dailyReminderTime,
             fertileReminder = bool("fertileReminder", d.fertileReminder),
             periodSnoozedUntil = m["periodSnoozedUntil"]?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+            periodEndedOn = m["periodEndedOn"]?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+            periodFromFlow = m["periodFromFlow"].orEmpty().split(",")
+                .mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.toSet(),
         )
     }
 }

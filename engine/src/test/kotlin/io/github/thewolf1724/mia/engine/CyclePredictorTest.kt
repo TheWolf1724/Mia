@@ -24,6 +24,26 @@ class CyclePredictorTest {
     private fun near(exp: Double, act: Double, tol: Double, msg: String = "") =
         assertTrue(abs(exp - act) <= tol, "$msg esperado $exp, obtenido $act")
 
+    @Test fun ciclosLargosSeAprenden() {
+        val periods = periodsFrom(listOf(55, 56, 54, 55, 57, 55, 54, 56))
+        val f = CyclePredictor.predict(EngineInput(periods), periods.last().start)
+        assertEquals(8, f.cyclesUsed)
+        near(55.0, f.averageCycle!!, 2.0)
+    }
+
+    @Test fun cambioACiclosLargos() {
+        val periods = periodsFrom(listOf(30, 29, 30, 59, 58, 60, 59, 59))
+        val f = CyclePredictor.predict(EngineInput(periods), periods.last().start)
+        near(59.0, f.averageCycle!!, 4.0)
+    }
+
+    @Test fun sinRegistrosRecientesNoHayVentanaFertil() {
+        val periods = periodsFrom(listOf(28, 29, 28))
+        val f = CyclePredictor.predict(EngineInput(periods), periods.last().start.plusDays(200))
+        assertNull(f.currentFertile)
+        assertTrue(f.upcoming.all { it.fertile == null })
+    }
+
     @Test fun t1_arranqueEnFrio() {
         val p = LengthModel.prior()
         near(29.0, p.mu, 0.01); near(3.333, p.scale, 0.01); near(6.0, p.df, 1e-9)

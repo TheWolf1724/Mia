@@ -37,6 +37,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.thewolf1724.mia.ui.icons.MiaIcons
 import io.github.thewolf1724.mia.ui.icons.IconRefs
 import io.github.thewolf1724.mia.core.*
+import io.github.thewolf1724.mia.data.derivePeriods
+import io.github.thewolf1724.mia.data.ongoingPeriod
+import io.github.thewolf1724.mia.engine.Period
 import io.github.thewolf1724.mia.engine.Forecast
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -65,7 +68,8 @@ fun TodayScreen(today: LocalDate, onLog: () -> Unit, onReminders: () -> Unit) {
         Column(Modifier.padding(horizontal = Gutter), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Hero(o, ring, today, inPeriod, periodDays, settings, onLog)
             Forecasts(f, o, today, settings)
-            if (f.daysLate > 0) LateCard(settings, today)
+            ongoingPeriod(periods, today, settings.periodEndedOn)?.let { if (!inPeriod) OngoingCard(it, today) }
+            if (f.daysLate > 0 && !o.withinMargin) LateCard(settings, today)
             QuickLog(today, onLog)
             AboutEstimate(f)
         }
@@ -82,7 +86,9 @@ private fun Hero(
     val until = next?.let { ChronoUnit.DAYS.between(today, it.periodStart) }
     // Texto central: una cifra grande y una línea que la explica.
     val (top, big, bottom) = when {
-        inPeriod -> Triple("Regla", "Día ${generateSequence(today) { it.minusDays(1) }.takeWhile { it in periodDays }.count()}", "de regla")
+        inPeriod -> Triple("Regla", "Día ${periodStartOf(today, periodDays)}", "de regla")
+        o.daysLate > 60 -> Triple("Hace tiempo", "Hola", "marca tu última regla")
+        o.withinMargin -> Triple("Regla", "Pronto", "aún dentro de tu margen")
         f.daysLate > 0 -> Triple("Retraso", "${f.daysLate}", if (f.daysLate == 1) "día de retraso" else "días de retraso")
         until == null && ring == null -> Triple("", "Hola", "marca tu regla para empezar")
         until == null -> Triple(settings.mode.label, "Día ${f.cycleDay ?: ring?.today}", "del ciclo")
@@ -143,6 +149,28 @@ private fun Hero(
                 Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Registrar día", maxLines = 2, textAlign = TextAlign.Center)
+            }
+        }
+    }
+}
+
+private fun periodStartOf(today: LocalDate, periodDays: Set<LocalDate>): Long =
+    derivePeriods(periodDays.filter { !it.isAfter(today) }).lastOrNull()
+        ?.let { ChronoUnit.DAYS.between(it.start, today) + 1 } ?: 1
+
+/** El día siguiente a marcar la regla: se pregunta si continúa, para aprender cuánto dura de verdad. */
+@Composable
+private fun OngoingCard(period: Period, today: LocalDate) {
+    val context = LocalContext.current
+    Section(container = LocalCycleColors.current.periodSoft) {
+        Text("¿Sigues con la regla?", style = MaterialTheme.typography.titleMedium, color = LocalCycleColors.current.onPeriodSoft,
+            modifier = Modifier.semantics { heading() })
+        Text("Hoy sería el día ${ChronoUnit.DAYS.between(period.start, today) + 1}.", style = MaterialTheme.typography.bodyMedium,
+            color = LocalCycleColors.current.onPeriodSoft)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button({ context.write { setPeriodDay(today, true) } }, Modifier.heightIn(min = 48.dp)) { Text("Sí, sigo") }
+            TextButton({ context.write { updateSettings { it.copy(periodEndedOn = period.end) } } }, Modifier.heightIn(min = 48.dp)) {
+                Text("Ya terminó")
             }
         }
     }

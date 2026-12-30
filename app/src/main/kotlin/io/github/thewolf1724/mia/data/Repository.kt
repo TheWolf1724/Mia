@@ -118,19 +118,44 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
     // ---- Escritura ----
 
     override suspend fun updateSettings(change: (Settings) -> Settings): Unit = withDb { db ->
-        db.withTransaction {
-            val dao = db.dao()
-            val current = SettingsCodec.decode(dao.settings().associate { it.key to it.value })
-            val next = SettingsCodec.encode(change(current))
-            dao.clearSettings()
-            dao.putSettings(next.map { SettingRow(it.key, it.value) })
-        }
+        db.withTransaction { writeSettings(db.dao(), change) }
+    }
+
+    private suspend fun writeSettings(dao: MiaDao, change: (Settings) -> Settings) {
+        val current = SettingsCodec.decode(dao.settings().associate { it.key to it.value })
+        val next = SettingsCodec.encode(change(current))
+        dao.clearSettings()
+        dao.putSettings(next.map { SettingRow(it.key, it.value) })
+    }
+
+    /** Ids de las opciones de flujo que cuentan como regla (el manchado no). */
+    private suspend fun periodFlowOptions(dao: MiaDao): Pair<Long, Set<Long>>? {
+        val flow = dao.categories().firstOrNull { it.key == Keys.FLOW } ?: return null
+        return flow.id to dao.options().filter { it.categoryId == flow.id && it.key in Catalog.PERIOD_FLOW_KEYS }.map { it.id }.toSet()
+    }
+
+    /** Quita la marca de regla que puso el flujo si ya no queda ningún flujo de regla ese día. */
+    private suspend fun dropFlowMark(dao: MiaDao, date: LocalDate) {
+        val (flowId, periodOptions) = periodFlowOptions(dao) ?: return
+        val marked = SettingsCodec.decode(dao.settings().associate { it.key to it.value }).periodFromFlow
+        val day = date.toEpochDay()
+        if (date !in marked || dao.allEntries().any { it.date == day && it.categoryId == flowId && it.optionId in periodOptions }) return
+        dao.removePeriodDay(day)
+        writeSettings(dao) { it.copy(periodFromFlow = it.periodFromFlow - date) }
     }
 
     override suspend fun setPeriodDay(date: LocalDate, isPeriod: Boolean): Unit = withDb { db ->
         checkDate(date)
-        if (isPeriod) db.dao().addPeriodDays(listOf(PeriodDayRow(date.toEpochDay())))
-        else db.dao().removePeriodDay(date.toEpochDay())
+        val dao = db.dao()
+        db.withTransaction {
+            if (isPeriod) dao.addPeriodDays(listOf(PeriodDayRow(date.toEpochDay())))
+            else {
+                dao.removePeriodDay(date.toEpochDay())
+                periodFlowOptions(dao)?.let { (flowId, options) -> options.forEach { dao.deleteEntry(date.toEpochDay(), flowId, it) } }
+            }
+            // A partir de aquí la marca es una decisión expresa, no una consecuencia del flujo.
+            writeSettings(dao) { it.copy(periodFromFlow = it.periodFromFlow - date) }
+        }
     }
 
     override suspend fun saveEntry(entry: Entry): Unit = withDb { db ->
@@ -143,13 +168,21 @@ internal class RoomMiaRepository(private val app: Context) : MiaRepository {
         db.withTransaction {
             dao.putEntry(entry.toRow())
             // Registrar un flujo de regla (no el manchado) marca el día como regla: una sola fuente para el motor.
-            if (category.key == Keys.FLOW && option?.key in Catalog.PERIOD_FLOW_KEYS)
-                dao.addPeriodDays(listOf(PeriodDayRow(entry.date.toEpochDay())))
+            if (category.key == Keys.FLOW && option?.key in Catalog.PERIOD_FLOW_KEYS) {
+                if (entry.date.toEpochDay() !in dao.periodDays()) {
+                    dao.addPeriodDays(listOf(PeriodDayRow(entry.date.toEpochDay())))
+                    writeSettings(dao) { it.copy(periodFromFlow = it.periodFromFlow + entry.date) }
+                }
+            } else if (category.key == Keys.FLOW) dropFlowMark(dao, entry.date)
         }
     }
 
     override suspend fun removeEntry(date: LocalDate, categoryId: Long, optionId: Long?): Unit = withDb { db ->
-        db.dao().deleteEntry(date.toEpochDay(), categoryId, optionId ?: 0L)
+        db.withTransaction {
+            val dao = db.dao()
+            dao.deleteEntry(date.toEpochDay(), categoryId, optionId ?: 0L)
+            if (dao.category(categoryId)?.key == Keys.FLOW) dropFlowMark(dao, date)
+        }
     }
 
     override suspend fun saveCategory(category: Category): Long = withDb { db ->
