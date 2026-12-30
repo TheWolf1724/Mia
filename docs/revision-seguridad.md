@@ -1,5 +1,8 @@
 # Revisión de integración, código y seguridad (28 dic 2026)
 
+> Desde la 0.4.0 la app sí pide INTERNET y REQUEST_INSTALL_PACKAGES, solo para el actualizador
+> (ver decisiones/0003). Lo de abajo describe la revisión de la 0.1.0.
+
 Alcance: todo `engine/` y `app/` (core, data, security, reminders, ui), manifiesto fusionado y reglas R8.
 Compilación verificada con `./build.sh :engine:test :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease`
 (todo correcto; 36 tests de app + tests del motor en verde). Manifiesto final comprobado con `aapt2 dump permissions`:

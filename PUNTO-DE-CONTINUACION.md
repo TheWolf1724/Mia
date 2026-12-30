@@ -1,10 +1,9 @@
 # Punto de continuación (30 dic 2026)
-**Hecho (tanda 1 de la auditoría):** hallazgos 1, 2, 3, 4, 5, 7, 8, 13 y 14 (ver CHANGELOG, «Sin publicar»). Verificado solo con tests de JVM.
+**0.4.0:** actualizador y auditoría 1-10, 12-14, 16, 17, 23, 25-28. Verificado solo con tests de JVM.
 
 **Pendiente:**
-1. Probar en un móvil las pantallas nuevas (pregunta «¿Sigues con la regla?», margen, informe, avisos).
-2. Tanda 2: olvido de registro contestable, avisos perdidos, copia de seguridad, modos (embarazo/anticoncepción), rendimiento. Informe completo en `analisis-local/mia/auditoria-0.3.0.md` (solo local).
-3. Programar la actualización automática desde las releases del repositorio público (exige el permiso de Internet y revisar la promesa «sin Internet»).
-4. Guardar fuera del PC la clave de firma.
+1. Probar en un móvil: instalar 0.4.0, pantallas nuevas y una actualización real (publicar 0.4.1 y aceptarla).
+2. Auditoría: 15 (historial de modos, exige migración), 18-22, 24 (test de migración), 29, 30 y el resto de 11.
+3. Guardar fuera del PC `~/Documents/MIA-firma/` (clave del APK y del manifiesto).
 
 Compilar solo con `./build.sh`. NO usar el emulador en este equipo (dos apagados el 30 dic).

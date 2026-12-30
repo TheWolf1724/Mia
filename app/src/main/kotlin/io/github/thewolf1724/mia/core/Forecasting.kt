@@ -4,7 +4,10 @@ import io.github.thewolf1724.mia.engine.CyclePredictor
 import io.github.thewolf1724.mia.engine.DateRange
 import io.github.thewolf1724.mia.engine.EngineInput
 import io.github.thewolf1724.mia.engine.Forecast
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import java.time.LocalDate
@@ -34,10 +37,10 @@ fun MiaRepository.outlook(today: LocalDate = LocalDate.now()): Flow<Outlook> =
             temperatures = entries.filter { it.categoryId == temperatureId && it.value != null }.associate { it.date to it.value!! },
             lhPositive = entries.filter { lhId != null && it.optionId == lhId }.map { it.date }.toSet(),
             mode = s.mode, typicalCycle = s.typicalCycle, typicalPeriod = s.typicalPeriod,
-            lutealLength = s.lutealLength, birthYear = s.birthYear,
+            lutealLength = s.lutealLength, birthYear = s.birthYear, confirmedLong = s.confirmedLong,
         )
         buildOutlook(input, today)
-    }
+    }.distinctUntilChanged().flowOn(Dispatchers.Default) // el cálculo, fuera del hilo de la interfaz
 
 /** Pura (testeable): previsión de hoy + fecha prevista fijada al final de la última regla. */
 fun buildOutlook(input: EngineInput, today: LocalDate): Outlook {

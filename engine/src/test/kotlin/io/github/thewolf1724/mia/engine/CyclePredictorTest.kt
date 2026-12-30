@@ -44,6 +44,16 @@ class CyclePredictorTest {
         assertTrue(f.upcoming.all { it.fertile == null })
     }
 
+    @Test fun cicloLargoPreguntaYSeConfirma() {
+        val periods = periodsFrom(listOf(28, 29, 30, 28, 29, 58))
+        val today = periods.last().start
+        val asked = CyclePredictor.predict(EngineInput(periods), today).forgotten!!
+        assertEquals(58, asked.length)
+        val after = CyclePredictor.predict(EngineInput(periods, confirmedLong = setOf(asked.start)), today)
+        assertNull(after.forgotten)
+        assertEquals(6, after.cyclesUsed)
+    }
+
     @Test fun t1_arranqueEnFrio() {
         val p = LengthModel.prior()
         near(29.0, p.mu, 0.01); near(3.333, p.scale, 0.01); near(6.0, p.df, 1e-9)

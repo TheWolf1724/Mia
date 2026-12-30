@@ -54,7 +54,7 @@ internal object LengthModel {
     }
 
     /** Etiquetado secuencial (sin mirar el futuro): olvidos, atípicos y cambio de patrón (§5). */
-    fun label(lengths: List<Int>, prior: Nig, baseHalfLife: Double): Labeling {
+    fun label(lengths: List<Int>, prior: Nig, baseHalfLife: Double, confirmed: Set<Int> = emptySet()): Labeling {
         val labels = ArrayList<Quality>(lengths.size)
         val missedK = HashMap<Int, Int>()
         var change = -1
@@ -66,7 +66,7 @@ internal object LengthModel {
             val post = fit(lengths.subList(0, j), labels, base, hAt(j))
             if (l > 120) { labels += Quality.EXCLUDED; continue }
             // 1) ¿olvido de registro?
-            val missed = if (validIdx.size >= 3) {
+            val missed = if (j in confirmed) 0 else if (validIdx.size >= 3) {
                 val (k, p) = missedCheck(l, post)
                 if (k >= 2 && p >= 0.8) k else 0
             } else if (l > maxOf(50.0, 1.6 * prior.mu)) {

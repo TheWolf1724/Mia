@@ -60,6 +60,10 @@ object SettingsCodec {
         put("fertileReminder", s.fertileReminder.toString())
         s.periodSnoozedUntil?.let { put("periodSnoozedUntil", it.toString()) }
         s.periodEndedOn?.let { put("periodEndedOn", it.toString()) }
+        s.pregnancyAsked?.let { put("pregnancyAsked", it.toString()) }
+        s.lastBackup?.let { put("lastBackup", it.toString()) }
+        if (s.confirmedLong.isNotEmpty()) put("confirmedLong", s.confirmedLong.joinToString(","))
+        put("updateCheck", s.updateCheck.toString())
         if (s.periodFromFlow.isNotEmpty()) put("periodFromFlow", s.periodFromFlow.joinToString(","))
     }
 
@@ -67,7 +71,13 @@ object SettingsCodec {
         val d = Settings()
         fun bool(k: String, def: Boolean) = m[k]?.toBooleanStrictOrNull() ?: def
         fun int(k: String, range: IntRange) = m[k]?.toIntOrNull()?.takeIf { it in range }
+        fun date(k: String) = m[k]?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        fun dates(k: String) = m[k].orEmpty().split(",").mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.toSet()
         return Settings(
+            confirmedLong = dates("confirmedLong"),
+            pregnancyAsked = date("pregnancyAsked"),
+            lastBackup = date("lastBackup"),
+            updateCheck = bool("updateCheck", d.updateCheck),
             onboardingDone = bool("onboardingDone", d.onboardingDone),
             mode = m["mode"]?.let { v -> Mode.entries.firstOrNull { it.name == v } } ?: d.mode,
             typicalCycle = int("typicalCycle", 15..120),

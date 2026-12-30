@@ -44,6 +44,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import android.app.KeyguardManager
+import io.github.thewolf1724.mia.update.Updater
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -154,6 +156,11 @@ private fun Root(activity: FragmentActivity) {
     if (!s.onboardingDone) {
         Onboarding()
         return
+    }
+
+    LifecycleResumeEffect(s.updateCheck) {
+        if (s.updateCheck) Updater.checkIfDue(activity)
+        onPauseOrDispose {}
     }
 
     fun openLog(date: LocalDate) { logDay = date.toEpochDay(); logOpen = true }
@@ -283,9 +290,12 @@ private fun LockScreen(activity: FragmentActivity) {
         Spacer(Modifier.height(32.dp))
         if (available) BigButton("Desbloquear", icon = Icons.Rounded.Fingerprint, onClick = ::ask)
         else {
-            Text("El móvil ya no tiene huella ni PIN configurados.", textAlign = TextAlign.Center)
+            // Solo se entra sin autenticar si de verdad el móvil ha dejado de tener bloqueo.
+            val secure = activity.getSystemService(KeyguardManager::class.java).isDeviceSecure
+            Text(if (secure) "Ahora mismo no se puede pedir la huella ni el PIN." else "El móvil ya no tiene huella ni PIN configurados.",
+                textAlign = TextAlign.Center)
             Spacer(Modifier.height(16.dp))
-            BigButton("Entrar") { Session.unlocked = true }
+            if (secure) BigButton("Reintentar", onClick = ::ask) else BigButton("Entrar") { Session.unlocked = true }
         }
     }
 }

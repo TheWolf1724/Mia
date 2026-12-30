@@ -41,7 +41,8 @@ object CyclePredictor {
         )
         val baseH = if (peri || mode == Mode.POSTPARTUM) 6.0 else 12.0
         val lengths = starts.zipWithNext { a, b -> days(a, b) }
-        val labeling = LengthModel.label(lengths, prior, baseH)
+        val confirmed = lengths.indices.filter { starts[it] in input.confirmedLong }.toSet()
+        val labeling = LengthModel.label(lengths, prior, baseH, confirmed)
         val post = LengthModel.fit(lengths, labeling.labels, labeling.prior, labeling.halfLife)
         val used = labeling.labels.count { it.q > 0 }
         val atypical = labeling.labels.count { it == Quality.ATYPICAL }
@@ -228,6 +229,10 @@ object CyclePredictor {
             daysLate = daysLate,
             explanation = sb.toString().trim(),
             notices = notices.distinct(),
+            forgotten = (maxOf(0, lengths.size - 3) until lengths.size).lastOrNull { it in labeling.missedK }?.let { j ->
+                val proposed = starts[j].plusDays(Math.round(lengths[j].toDouble() / labeling.missedK.getValue(j)))
+                Forgotten(starts[j], lengths[j], proposed, periodLen)
+            },
         )
     }
 

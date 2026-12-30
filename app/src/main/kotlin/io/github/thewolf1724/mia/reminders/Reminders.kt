@@ -82,7 +82,10 @@ object Reminders {
         // Misma fecha prevista que muestra la UI (fijada al final de la última regla, no se desplaza con el retraso).
         val outlook = repo.outlook(today).first()
         val current = outlook.forecast
-        val expected = outlook.expectedPeriod
+        // Con un test de embarazo positivo reciente no se insiste con la regla.
+        val positive = repo.options.first().firstOrNull { it.key == Keys.PREGNANCY_POSITIVE }?.id
+        val tested = positive != null && repo.entries(today.minusDays(14), today).first().any { it.optionId == positive }
+        val expected = outlook.expectedPeriod.takeUnless { tested }
         val entries = repo.entries(today, today).first()
         val flowId = repo.categories.first().firstOrNull { it.key == Keys.FLOW }?.id
         return Snapshot(
@@ -104,7 +107,7 @@ object Reminders {
         val prefs = prefs(context)
         // Una alarma inexacta aún sin entregar no debe perderse al reprogramar.
         val missed = prefs.getString(PENDING, null)?.let(LocalDateTime::parse)?.takeIf {
-            !it.isAfter(now) && it.isAfter(now.minusHours(3)) &&
+            !it.isAfter(now) && it.toLocalDate() == now.toLocalDate() &&
                 prefs.getString(HANDLED, null)?.let(LocalDateTime::parse)?.isBefore(it) != false &&
                 alertsBetween(s, it, now).isNotEmpty()
         }

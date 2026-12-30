@@ -38,6 +38,7 @@ import io.github.thewolf1724.mia.core.forecast
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlin.math.roundToInt
 import java.time.format.DateTimeFormatter
 
 private val monthFmt = DateTimeFormatter.ofPattern("LLLL yyyy", ES)
@@ -141,6 +142,7 @@ fun CalendarScreen(today: LocalDate, onOpen: (LocalDate) -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 Text("Editar días de regla")
             }
+            if (!editing) PastPeriod(today, settings.typicalPeriod ?: forecast?.averagePeriod?.roundToInt() ?: 5)
             if (!editing) DayPanel(selected, today, marks(selected), dayEntries.filter { it.date == selected }.mapNotNull { e ->
                 val c = categories.firstOrNull { it.id == e.categoryId } ?: return@mapNotNull null
                 e.optionId?.let { id -> options.firstOrNull { it.id == id }?.name }
@@ -149,6 +151,34 @@ fun CalendarScreen(today: LocalDate, onOpen: (LocalDate) -> Unit) {
             }, onOpen)
         }
     }
+}
+
+/** Apunta de una vez una regla antigua: con varias, MIA aprende antes. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PastPeriod(today: LocalDate, days: Int) {
+    val context = LocalContext.current
+    var open by rememberSaveable { mutableStateOf(false) }
+    TextButton({ open = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Añadir una regla anterior") }
+    if (!open) return
+    val state = rememberDatePickerState(selectableDates = object : SelectableDates {
+        override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= today.utcMillis()
+        override fun isSelectableYear(year: Int) = year <= today.year
+    })
+    DatePickerDialog(
+        onDismissRequest = { open = false },
+        confirmButton = {
+            TextButton({
+                val start = LocalDate.ofEpochDay(state.selectedDateMillis!! / 86_400_000)
+                open = false
+                context.write {
+                    (0 until days).map { start.plusDays(it.toLong()) }.filter { !it.isAfter(today) }.forEach { setPeriodDay(it, true) }
+                }
+                context.toast("Apuntados $days días de regla")
+            }, enabled = state.selectedDateMillis != null) { Text("Apuntar $days días") }
+        },
+        dismissButton = { TextButton({ open = false }) { Text("Cancelar") } },
+    ) { DatePicker(state, title = { Text("Primer día de esa regla", Modifier.padding(start = 24.dp, top = 16.dp)) }) }
 }
 
 @Composable

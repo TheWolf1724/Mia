@@ -29,6 +29,7 @@ import io.github.thewolf1724.mia.core.Settings
 import io.github.thewolf1724.mia.engine.Mode
 import io.github.thewolf1724.mia.reminders.Reminders
 import io.github.thewolf1724.mia.security.BackupCrypto
+import io.github.thewolf1724.mia.update.Updater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -52,7 +53,7 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
             contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Icon(Icons.Rounded.Shield, null)
-                Text("Tus datos solo están en este móvil. MIA no tiene permiso de internet.", style = MaterialTheme.typography.bodyMedium)
+                Text("Tus datos solo están en este móvil. MIA no los envía a ningún sitio.", style = MaterialTheme.typography.bodyMedium)
             }
         }
         Group("Tu ciclo") {
@@ -69,8 +70,16 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
             NavRow("Bloqueo y privacidad", Icons.Rounded.Lock, if (s.lockEnabled) "Bloqueo activado" else "Sin bloqueo",
                 MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer) { onOpen("privacy") }
             RowDivider()
-            NavRow("Copia de seguridad", Icons.Rounded.Backup, "Exportar o importar una copia cifrada",
+            NavRow("Copia de seguridad", Icons.Rounded.Backup, s.lastBackup?.let { "Última copia: ${it.short()}" } ?: "Aún no has hecho ninguna",
                 MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer) { onOpen("backup") }
+        }
+        UpdateCard()
+        Group("Actualizaciones") {
+            SwitchRow("Buscar actualizaciones", s.updateCheck, "Una vez al día. GitHub solo ve tu dirección IP",
+                Icons.Rounded.SystemUpdate) { on -> context.write { updateSettings { it.copy(updateCheck = on) } } }
+            RowDivider()
+            NavRow("Buscar ahora", Icons.Rounded.Refresh, Updater.message ?: "Versión ${BuildConfig.VERSION_NAME}",
+                c.luteal, c.onLuteal, showChevron = false) { Updater.check(context, manual = true) }
         }
         Group("MIA") {
             NavRow("Guía de uso", Icons.Rounded.School, "Cómo funciona MIA en cuatro pantallas", c.luteal, c.onLuteal) { onOpen("guide") }
@@ -166,7 +175,7 @@ fun PrivacyScreen(activity: FragmentActivity, onBack: () -> Unit) {
         }
         Section(container = MaterialTheme.colorScheme.tertiaryContainer) {
             listOf(
-                Icons.Rounded.CloudOff to "Sin cuenta, sin anuncios y sin permiso de internet.",
+                Icons.Rounded.CloudOff to "Sin cuenta ni anuncios. Internet solo para buscar versiones nuevas en GitHub.",
                 Icons.Rounded.EnhancedEncryption to "Tus registros se guardan cifrados en este móvil.",
                 Icons.Rounded.Backup to "Las copias de seguridad van cifradas con tu frase de paso.",
             ).forEach { (icon, text) ->
@@ -261,6 +270,7 @@ private fun Backup() {
                 val ok = try {
                     val data = app.repository.exportBackup(pass)
                     withContext(Dispatchers.IO) { app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(data) } }
+                    app.repository.updateSettings { it.copy(lastBackup = LocalDate.now()) }
                     true
                 } catch (e: CancellationException) {
                     throw e

@@ -58,7 +58,9 @@ class SettingsCodecTest {
         val s = Settings(onboardingDone = true, mode = Mode.TRYING, typicalCycle = 30, typicalPeriod = 6, lutealLength = 13,
             birthYear = 1995, showFertile = false, lockEnabled = true, periodReminderTimes = listOf(480, 1200),
             dailyReminder = true, dailyReminderTime = 600, fertileReminder = true, periodSnoozedUntil = LocalDate.of(2026, 3, 4),
-            periodEndedOn = LocalDate.of(2026, 3, 1), periodFromFlow = setOf(LocalDate.of(2026, 3, 2), LocalDate.of(2026, 3, 3)))
+            periodEndedOn = LocalDate.of(2026, 3, 1),
+            confirmedLong = setOf(LocalDate.of(2026, 1, 1)), pregnancyAsked = LocalDate.of(2026, 2, 1),
+            lastBackup = LocalDate.of(2026, 2, 2), updateCheck = false, periodFromFlow = setOf(LocalDate.of(2026, 3, 2), LocalDate.of(2026, 3, 3)))
         assertEquals(s, SettingsCodec.decode(SettingsCodec.encode(s)))
         assertEquals(Settings(), SettingsCodec.decode(SettingsCodec.encode(Settings())))
     }

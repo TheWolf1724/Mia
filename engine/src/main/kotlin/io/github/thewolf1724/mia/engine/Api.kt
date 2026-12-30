@@ -16,7 +16,12 @@ data class EngineInput(
     val typicalPeriod: Int? = null,
     val lutealLength: Int? = null,
     val birthYear: Int? = null,
+    /** Inicios de ciclos largos que la persona confirma que fueron así. */
+    val confirmedLong: Set<LocalDate> = emptySet(),
 )
+
+/** Ciclo demasiado largo que quizá oculta una regla sin registrar. */
+data class Forgotten(val start: LocalDate, val length: Int, val proposed: LocalDate, val periodDays: Int)
 
 data class DateRange(val from: LocalDate, val to: LocalDate) {
     operator fun contains(d: LocalDate) = !d.isBefore(from) && !d.isAfter(to)
@@ -47,4 +52,5 @@ data class Forecast(
     val explanation: String,
     /** Avisos informativos en español (nunca diagnósticos). */
     val notices: List<String>,
+    val forgotten: Forgotten? = null,
 )

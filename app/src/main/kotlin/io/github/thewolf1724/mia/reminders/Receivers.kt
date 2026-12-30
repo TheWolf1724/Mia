@@ -35,7 +35,7 @@ class ActionReceiver : BroadcastReceiver() {
         when (intent.action) {
             YES -> repo.setPeriodDay(asked, true)
             NOT_YET -> repo.updateSettings { it.copy(periodSnoozedUntil = maxOf(asked, it.periodSnoozedUntil ?: asked)) }
-            LATER -> Reminders.remindLater(context, LocalDateTime.now().plusHours(2))
+            LATER -> Reminders.remindLater(context, laterSlot(LocalDateTime.now()))
             SILENCE -> {
                 val until = (Reminders.snapshot(context).expectedPeriod ?: today).plusDays(MAX_LATE_DAYS)
                 repo.updateSettings { it.copy(periodSnoozedUntil = maxOf(until, today)) }

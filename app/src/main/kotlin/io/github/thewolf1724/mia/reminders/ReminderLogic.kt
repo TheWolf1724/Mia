@@ -33,6 +33,16 @@ sealed interface Alert {
     data class Custom(val id: Long, val title: String) : Alert
 }
 
+/** «Recordar luego»: dentro de dos horas, pero nunca de madrugada. */
+fun laterSlot(now: LocalDateTime): LocalDateTime {
+    val at = now.plusHours(2)
+    return when {
+        at.hour < 8 -> at.toLocalDate().atTime(8, 0)
+        at.hour >= 23 -> at.toLocalDate().plusDays(1).atTime(8, 0)
+        else -> at
+    }
+}
+
 private fun timeOf(minutes: Int): LocalTime = LocalTime.ofSecondOfDay(minutes.coerceIn(0, 1439) * 60L)
 
 private fun Settings.periodTimes(): List<LocalTime> =
@@ -71,9 +81,7 @@ fun alertsAt(s: Snapshot, at: LocalDateTime): List<Alert> {
     }
     val flow = s.flowPending(date)
     if (flow && time == times.last()) out += Alert.FlowMissing
-    if (cfg.dailyReminder && time == timeOf(cfg.dailyReminderTime) && date !in s.loggedDays &&
-        !(flow && time == times.last())
-    ) out += Alert.Daily
+    if (cfg.dailyReminder && time == timeOf(cfg.dailyReminderTime) && date !in s.loggedDays && !flow) out += Alert.Daily
     if (cfg.fertileReminder && cfg.showFertile && time == first && date in s.fertileStarts) out += Alert.Fertile
     s.custom.filter { it.enabled && date.dayOfWeek.value in it.daysOfWeek && time == LocalTime.of(it.hour, it.minute) }
         .forEach { out += Alert.Custom(it.id, it.title) }

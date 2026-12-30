@@ -2,6 +2,17 @@
 Formato: Keep a Changelog. Versionado: SemVer.
 
 ## [Sin publicar]
+
+## [0.4.0] - 2026-12-30
+### Añadido
+- Actualización automática desde las releases de GitHub, verificada y desactivable (permisos de Internet e instalación).
+- Preguntar si faltó apuntar una regla en un ciclo muy largo; ofrecer el modo Embarazo tras un test positivo.
+- «Añadir una regla anterior» en el calendario, restaurar copia desde la bienvenida y fecha de la última copia.
+- Cabecera propia en embarazo, posparto y anticoncepción hormonal.
+### Cambiado
+- Sin estimación de ovulación el anillo no inventa fase. «Recordar luego» no suena de madrugada.
+- Los avisos perdidos con el móvil apagado se recuperan el mismo día. Los cálculos salen del hilo principal.
+- Con el móvil bloqueado por PIN no se puede entrar sin autenticarse. No hay doble aviso nocturno.
 ### Corregido
 - El día siguiente a marcar la regla se pregunta si continúa; una regla de un solo día no enseña la duración.
 - Los ciclos largos (hasta 90 días) se aprenden en lugar de tratarse siempre como olvidos.

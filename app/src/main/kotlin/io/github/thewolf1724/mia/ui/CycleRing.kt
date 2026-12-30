@@ -24,7 +24,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** Fase de un día dentro del anillo. */
-enum class RingPhase { PERIOD, FOLLICULAR, FERTILE, OVULATION, LUTEAL }
+enum class RingPhase { PERIOD, FOLLICULAR, FERTILE, OVULATION, LUTEAL, UNKNOWN }
 
 /** Ciclo en curso visto como días 1..length. [today] es 1-based. */
 data class RingModel(val start: LocalDate, val length: Int, val today: Int, val phases: List<RingPhase>) {
@@ -41,15 +41,17 @@ fun ringModel(f: Forecast, periods: List<Period>, today: LocalDate, showFertile:
     val length = maxOf(expected.coerceIn(15, 100), day)
     fun index(d: LocalDate) = ChronoUnit.DAYS.between(last.start, d).toInt() + 1
     val periodEnd = index(last.end)
-    val fertile = if (showFertile) f.currentFertile?.let { index(it.from)..index(it.to) } else null
-    val ovulation = if (showFertile) f.currentOvulation?.let(::index) else null
+    val fertile = f.currentFertile?.let { index(it.from)..index(it.to) }
+    val ovulation = f.currentOvulation?.let(::index)
     val phases = (1..length).map { i ->
         when {
             i <= periodEnd -> RingPhase.PERIOD
-            ovulation != null && i == ovulation -> RingPhase.OVULATION
-            fertile != null && i in fertile -> RingPhase.FERTILE
+            showFertile && ovulation != null && i == ovulation -> RingPhase.OVULATION
+            showFertile && fertile != null && i in fertile -> RingPhase.FERTILE
             ovulation != null && i > ovulation -> RingPhase.LUTEAL
             fertile != null && i > fertile.last -> RingPhase.LUTEAL
+            // Sin estimación de ovulación no se inventa una fase.
+            ovulation == null && fertile == null -> RingPhase.UNKNOWN
             else -> RingPhase.FOLLICULAR
         }
     }
@@ -65,6 +67,7 @@ fun RingPhase.color(): Color {
         RingPhase.FERTILE -> c.fertileStrong
         RingPhase.OVULATION -> c.ovulation
         RingPhase.LUTEAL -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+        RingPhase.UNKNOWN -> MaterialTheme.colorScheme.outlineVariant
     }
 }
 
@@ -75,6 +78,7 @@ val RingPhase.label: String
         RingPhase.FERTILE -> "Ventana fértil (estimada)"
         RingPhase.OVULATION -> "Ovulación (estimada)"
         RingPhase.LUTEAL -> "Fase lútea (estimada)"
+        RingPhase.UNKNOWN -> "Sin fase estimada"
     }
 
 /**

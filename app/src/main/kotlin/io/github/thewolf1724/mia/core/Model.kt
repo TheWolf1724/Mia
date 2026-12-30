@@ -45,6 +45,12 @@ data class Settings(
     val periodEndedOn: LocalDate? = null,
     /** Días marcados como regla solo por anotar flujo: se desmarcan si se quita ese flujo. */
     val periodFromFlow: Set<LocalDate> = emptySet(),
+    /** Inicios de ciclos largos confirmados como reales (no son un olvido de registro). */
+    val confirmedLong: Set<LocalDate> = emptySet(),
+    /** Fecha del test positivo por el que ya se ha preguntado. */
+    val pregnancyAsked: LocalDate? = null,
+    val lastBackup: LocalDate? = null,
+    val updateCheck: Boolean = true,
 )
 
 /** Claves estables de categorías/opciones preconfiguradas que usa la lógica. */
@@ -52,6 +58,7 @@ object Keys {
     const val FLOW = "flow"; const val SYMPTOMS = "symptoms"; const val MOOD = "mood"
     const val TEMPERATURE = "temperature"; const val WEIGHT = "weight"; const val WATER = "water"
     const val NOTES = "notes"; const val LH_TEST = "lh_test"; const val LH_POSITIVE = "lh_positive"
+    const val PREGNANCY_POSITIVE = "pregnancy_positive"
 }
 
 interface MiaRepository {

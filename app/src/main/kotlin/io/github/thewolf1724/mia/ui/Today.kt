@@ -41,6 +41,8 @@ import io.github.thewolf1724.mia.data.derivePeriods
 import io.github.thewolf1724.mia.data.ongoingPeriod
 import io.github.thewolf1724.mia.engine.Period
 import io.github.thewolf1724.mia.engine.Forecast
+import io.github.thewolf1724.mia.engine.Forgotten
+import io.github.thewolf1724.mia.engine.Mode
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -64,9 +66,13 @@ fun TodayScreen(today: LocalDate, onLog: () -> Unit, onReminders: () -> Unit) {
         }
         val f = o.forecast
         val inPeriod = today in periodDays
-        val ring = ringModel(f, periods, today, settings.showFertile)
+        val paused = settings.mode in listOf(Mode.PREGNANCY, Mode.POSTPARTUM, Mode.HORMONAL_CONTRACEPTION)
+        val ring = if (paused) null else ringModel(f, periods, today, settings.showFertile)
         Column(Modifier.padding(horizontal = Gutter), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            UpdateCard()
             Hero(o, ring, today, inPeriod, periodDays, settings, onLog)
+            PregnancyCard(today, settings)
+            f.forgotten?.let { ForgottenCard(it) }
             Forecasts(f, o, today, settings)
             ongoingPeriod(periods, today, settings.periodEndedOn)?.let { if (!inPeriod) OngoingCard(it, today) }
             if (f.daysLate > 0 && !o.withinMargin) LateCard(settings, today)
@@ -87,6 +93,12 @@ private fun Hero(
     // Texto central: una cifra grande y una línea que la explica.
     val (top, big, bottom) = when {
         inPeriod -> Triple("Regla", "Día ${periodStartOf(today, periodDays)}", "de regla")
+        settings.mode == Mode.PREGNANCY -> derivePeriods(periodDays.filter { !it.isAfter(today) }).lastOrNull()?.start
+            ?.let { ChronoUnit.DAYS.between(it, today) / 7 }?.takeIf { it <= 42 }
+            ?.let { Triple("Embarazo", "Semana $it", "desde tu última regla") }
+            ?: Triple("Embarazo", "En pausa", "sin previsión de regla")
+        settings.mode == Mode.POSTPARTUM || settings.mode == Mode.HORMONAL_CONTRACEPTION ->
+            Triple(settings.mode.label, "En pausa", "sin previsión de regla")
         o.daysLate > 60 -> Triple("Hace tiempo", "Hola", "marca tu última regla")
         o.withinMargin -> Triple("Regla", "Pronto", "aún dentro de tu margen")
         f.daysLate > 0 -> Triple("Retraso", "${f.daysLate}", if (f.daysLate == 1) "día de retraso" else "días de retraso")
@@ -172,6 +184,46 @@ private fun OngoingCard(period: Period, today: LocalDate) {
             TextButton({ context.write { updateSettings { it.copy(periodEndedOn = period.end) } } }, Modifier.heightIn(min = 48.dp)) {
                 Text("Ya terminó")
             }
+        }
+    }
+}
+
+/** Ciclo muy largo: puede que falte una regla por apuntar, o puede que haya sido así. */
+@Composable
+private fun ForgottenCard(forgotten: Forgotten) {
+    val context = LocalContext.current
+    Section("¿Te faltó apuntar una regla?", Icons.Rounded.EventRepeat, MaterialTheme.colorScheme.secondaryContainer) {
+        Text("El ciclo que empezó el ${forgotten.start.short()} duró ${forgotten.length} días. ¿Hubo una regla hacia el ${forgotten.proposed.short()}?",
+            color = MaterialTheme.colorScheme.onSecondaryContainer)
+        Button({
+            context.write { repeat(forgotten.periodDays) { setPeriodDay(forgotten.proposed.plusDays(it.toLong()), true) } }
+        }, Modifier.heightIn(min = 48.dp)) { Text("Sí, apuntarla") }
+        TextButton({ context.write { updateSettings { it.copy(confirmedLong = it.confirmedLong + forgotten.start) } } },
+            Modifier.heightIn(min = 48.dp)) { Text("No, el ciclo fue así de largo") }
+        Text("Si la apuntas, puedes ajustar los días en el calendario.", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSecondaryContainer)
+    }
+}
+
+/** Tras un test positivo se ofrece, sin dar nada por hecho, pasar al modo Embarazo. */
+@Composable
+private fun PregnancyCard(today: LocalDate, settings: Settings) {
+    val context = LocalContext.current
+    val repo = rememberRepo()
+    val options by repo.options.collectAsStateWithLifecycle(emptyList())
+    val recentFlow = remember(today) { repo.entries(today.minusDays(14), today) }
+    val recent by recentFlow.collectAsStateWithLifecycle(emptyList())
+    if (settings.mode == Mode.PREGNANCY) return
+    val positive = options.firstOrNull { it.key == Keys.PREGNANCY_POSITIVE }?.id ?: return
+    val date = recent.filter { it.optionId == positive }.maxOfOrNull { it.date } ?: return
+    if (settings.pregnancyAsked?.let { !date.isAfter(it) } == true) return
+    Section("Has apuntado un test positivo", Icons.Rounded.Info, MaterialTheme.colorScheme.secondaryContainer) {
+        Text("Si quieres, MIA puede pausar las previsiones de regla. Un profesional sanitario puede confirmarlo y orientarte.",
+            color = MaterialTheme.colorScheme.onSecondaryContainer)
+        Button({ context.write { updateSettings { it.copy(mode = Mode.PREGNANCY, pregnancyAsked = date) } } },
+            Modifier.heightIn(min = 48.dp)) { Text("Cambiar a modo Embarazo") }
+        TextButton({ context.write { updateSettings { it.copy(pregnancyAsked = date) } } }, Modifier.heightIn(min = 48.dp)) {
+            Text("Seguir como ahora")
         }
     }
 }

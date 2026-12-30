@@ -36,14 +36,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import android.app.NotificationManager
 import java.time.LocalDate
 
 /** Estado del permiso de notificaciones y forma de pedirlo (si Android ya no deja preguntar, abre sus ajustes). */
 @Composable
 fun rememberNotificationPermission(): Pair<Boolean, () -> Unit> {
     val context = LocalContext.current
-    fun check() = Build.VERSION.SDK_INT < 33 ||
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    // Cubre el permiso de Android 13+ y el interruptor de notificaciones de versiones anteriores.
+    fun check() = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
     var granted by remember { mutableStateOf(check()) }
     var denied by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
@@ -177,7 +178,11 @@ fun Onboarding() {
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 when (current) {
-                    Step.WELCOME -> Welcome()
+                    Step.WELCOME -> {
+                        Welcome()
+                        val restore = rememberImportBackup()
+                        TextButton(restore, Modifier.heightIn(min = 48.dp)) { Text("Ya tengo una copia de seguridad") }
+                    }
                     Step.MODE -> {
                         Question("¿Para qué quieres usar MIA?", "Puedes cambiarlo cuando quieras en Ajustes.")
                         Group { ModePicker(mode) { mode = it } }
@@ -261,7 +266,7 @@ private fun PermissionPage(
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.tertiaryContainer) {
         Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.CloudOff, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
-            Text("MIA no pide permiso de internet: tus datos no salen del móvil.",
+            Text("MIA no envía tus datos a ningún sitio: se quedan en este móvil.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
         }
     }
@@ -280,7 +285,7 @@ private fun Welcome() {
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     listOf(
         Icons.Rounded.PhoneAndroid to "Todo se queda en tu móvil",
-        Icons.Rounded.CloudOff to "Sin cuenta, sin anuncios y sin internet",
+        Icons.Rounded.CloudOff to "Sin cuenta, sin anuncios y sin enviar datos",
         Icons.Rounded.Tune to "Registra lo que te importe y crea lo tuyo",
     ).forEach { (icon, text) ->
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
