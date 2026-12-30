@@ -63,10 +63,10 @@ fun RingPhase.color(): Color {
     val c = LocalCycleColors.current
     return when (this) {
         RingPhase.PERIOD -> c.period
-        RingPhase.FOLLICULAR -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
+        RingPhase.FOLLICULAR -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)
         RingPhase.FERTILE -> c.fertileStrong
         RingPhase.OVULATION -> c.ovulation
-        RingPhase.LUTEAL -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+        RingPhase.LUTEAL -> MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
         RingPhase.UNKNOWN -> MaterialTheme.colorScheme.outlineVariant
     }
 }
@@ -79,6 +79,16 @@ val RingPhase.label: String
         RingPhase.OVULATION -> "Ovulación (estimada)"
         RingPhase.LUTEAL -> "Fase lútea (estimada)"
         RingPhase.UNKNOWN -> "Sin fase estimada"
+    }
+
+val RingPhase.short: String
+    get() = when (this) {
+        RingPhase.PERIOD -> "Regla"
+        RingPhase.FOLLICULAR -> "Folicular"
+        RingPhase.FERTILE -> "Fértil"
+        RingPhase.OVULATION -> "Ovulación"
+        RingPhase.LUTEAL -> "Lútea"
+        RingPhase.UNKNOWN -> ""
     }
 
 /**
@@ -103,7 +113,7 @@ fun CycleRing(model: RingModel?, modifier: Modifier = Modifier, content: @Compos
             val gap = if (model.length <= 45) sweep * 0.16f else 0f
             model.phases.forEachIndexed { i, phase ->
                 val past = i + 1 <= model.today
-                val color = colors.getValue(phase).let { if (past) it else it.copy(alpha = it.alpha * 0.42f) }
+                val color = colors.getValue(phase).let { if (past) it else it.copy(alpha = it.alpha * 0.55f) }
                 drawArc(color, -90f + i * sweep + gap / 2, sweep - gap, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Butt))
             }
             val angle = Math.toRadians((-90.0 + (model.today - 0.5) * sweep))

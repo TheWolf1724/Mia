@@ -1,5 +1,8 @@
 package io.github.thewolf1724.mia.ui
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.runtime.key
 import io.github.thewolf1724.mia.core.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -120,7 +123,8 @@ private fun Hero(
         (ring?.let { ". Día ${it.today} de un ciclo de unos ${it.length} días; fase: ${it.todayPhase.label}" } ?: "")
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         CycleRing(ring, Modifier.widthIn(max = 425.dp).fillMaxWidth(0.8f).clearAndSetSemantics { contentDescription = ringLabel }) {
-            Column(Modifier.fillMaxWidth(0.66f), horizontalAlignment = Alignment.CenterHorizontally) {
+            // Con letra muy grande el centro del anillo se recortaba; el texto completo lo lee el lector de pantalla.
+            LimitedFontScale { Column(Modifier.fillMaxWidth(0.66f), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (top.isNotBlank()) Text(top, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center, maxLines = 2)
                 Text(
@@ -138,12 +142,13 @@ private fun Hero(
                             style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
                 }
-            }
+            } }
         }
         if (ring != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(10.dp).clip(CircleShape).background(ring.todayPhase.color()))
             Text(ring.todayPhase.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (ring != null) RingLegend(ring)
         // Acciones principales: la regla de hoy y el registro completo.
         val cycle = LocalCycleColors.current
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -344,17 +349,23 @@ private fun QuickLog(today: LocalDate, onLog: () -> Unit) {
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp))
             }
         }
-        // Al llegar el historial, lo frecuente se antepone; LazyRow conservaría la posición del primer elemento
-        // anterior (por su clave) y lo frecuente quedaría oculto a la izquierda: se vuelve al principio.
-        val rowState = rememberLazyListState()
-        val leading = quick.firstOrNull()?.second?.id
-        LaunchedEffect(leading) { rowState.scrollToItem(0) }
-        LazyRow(state = rowState, horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(end = 8.dp)) {
-            items(quick, key = { it.second.id }) { (category, option) ->
-                val selected = todays.any { it.categoryId == category.id && it.optionId == option.id }
-                OptionBubble(option.icon, option.name, selected, category.tint(), width = 72.dp) {
-                    context.write {
-                        if (selected) removeEntry(today, category.id, option.id) else saveEntry(Entry(today, category.id, option.id))
+        byCategory(quick).forEach { (category, options) ->
+            key(category.id) {
+                Text(category.name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics { heading() })
+                // Al llegar el historial, lo frecuente se antepone; LazyRow conservaría la posición del primer elemento
+                // anterior (por su clave) y lo frecuente quedaría oculto a la izquierda: se vuelve al principio.
+                val rowState = rememberLazyListState()
+                val leading = options.first().id
+                LaunchedEffect(leading) { rowState.scrollToItem(0) }
+                LazyRow(state = rowState, horizontalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(end = 8.dp)) {
+                    items(options, key = { it.id }) { option ->
+                        val selected = todays.any { it.categoryId == category.id && it.optionId == option.id }
+                        OptionBubble(option.icon, option.name, selected, category.tint(), width = 72.dp) {
+                            context.write {
+                                if (selected) removeEntry(today, category.id, option.id) else saveEntry(Entry(today, category.id, option.id))
+                            }
+                        }
                     }
                 }
             }
@@ -430,6 +441,20 @@ private fun AboutEstimate(f: Forecast) {
                     f.upcoming.firstOrNull()?.let { "Margen del 95 %: ${it.range95.from.short()} – ${it.range95.to.short()}" },
                 )
                 facts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
+    }
+}
+
+/** Qué color es cada fase del anillo. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RingLegend(ring: RingModel) {
+    FlowRow(Modifier.fillMaxWidth().clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)) {
+        ring.phases.distinct().filter { it != RingPhase.UNKNOWN }.forEach { phase ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(phase.color()))
+                Text(phase.short, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

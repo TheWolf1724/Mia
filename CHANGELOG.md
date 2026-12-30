@@ -1,6 +1,16 @@
 # Changelog
 Formato: Keep a Changelog. Versionado: SemVer.
 
+## [0.8.0] - 2026-12-30
+### Cambiado
+- Al registrar, la regla se marca en un calendario eligiendo el primer y el último día, en lugar del interruptor de
+  un solo día. «Editar días de regla» funciona igual y sustituye a «Añadir una regla anterior».
+- En «¿Cómo estás hoy?» y «Lo que más usas», síntomas, ánimo y demás van en apartados separados.
+- El anillo tiene leyenda y colores de fase que se distinguen mejor.
+
+### Corregido
+- Con letra muy grande ya no se recortan los días del calendario ni el centro del anillo.
+
 ## [0.7.1] - 2026-12-30
 ### Corregido
 - El calendario distingue el día de hoy, el seleccionado y la ventana fértil; la línea de media queda a su altura.

@@ -75,7 +75,11 @@ fun quickOptions(history: List<Entry>, categories: List<Category>, options: List
         .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { usable.getValue(it.key) }
     val defaults = listOf(Keys.SYMPTOMS, Keys.MOOD).flatMap { key ->
         val c = visible.values.firstOrNull { it.key == key } ?: return@flatMap emptyList()
-        usable.values.filter { it.categoryId == c.id }.take(5)
+        usable.values.filter { it.categoryId == c.id }.take(limit / 2)
     }
     return (frequent + defaults).distinctBy { it.id }.take(limit).map { visible.getValue(it.categoryId) to it }
 }
+
+/** Los accesos rápidos, cada apartado por separado y en el orden del registro. */
+fun byCategory(quick: List<Pair<Category, Option>>): List<Pair<Category, List<Option>>> =
+    quick.groupBy({ it.first }, { it.second }).toList().sortedBy { it.first.position }

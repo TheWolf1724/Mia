@@ -1,6 +1,7 @@
 # Punto de continuación (30 dic 2026)
-**Publicada 0.7.1**: arreglos de tres revisiones (uso, seguridad, errores); compilada y con tests, sin probar en emulador.
-Falta probar en móvil.
+**Publicada 0.8.0**: regla por rangos en calendario («Registrar día»), accesos rápidos por apartado, leyenda del anillo.
+Falta probar en móvil. El usuario irá dando más detalles. El acceso sin desbloquear con el selector de archivos
+abierto (< 2 min) queda así por su decisión. De momento, sin emulador: comprobar solo con código y tests.
 
 **Pendiente:**
 1. Probar en móvil: notas escritas deprisa, PIN propio, avisos.

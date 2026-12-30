@@ -1,5 +1,8 @@
 package io.github.thewolf1724.mia.ui
 
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.foundation.background
@@ -243,4 +246,11 @@ fun LegendDot(color: Color, text: String, swatch: (@Composable () -> Unit)? = nu
         if (swatch != null) swatch() else Box(Modifier.size(12.dp).clip(CircleShape).background(color))
         Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+/** Limita el tamaño de letra donde el hueco es fijo (círculos del calendario y centro del anillo). */
+@Composable
+fun LimitedFontScale(max: Float = 1.3f, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(max)), content = content)
 }

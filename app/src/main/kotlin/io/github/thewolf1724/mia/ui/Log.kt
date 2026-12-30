@@ -1,5 +1,6 @@
 package io.github.thewolf1724.mia.ui
 
+import java.time.YearMonth
 import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
@@ -124,7 +125,7 @@ fun LogSheet(date: LocalDate, today: LocalDate, onDate: (LocalDate) -> Unit, onC
                 val visibleCats = categories.filter { !it.hidden }.sortedBy { it.position }
                 val flow = visibleCats.firstOrNull { it.key == Keys.FLOW }
                 if (q.isEmpty()) {
-                    PeriodCard(date, date in periodDays, flow, options, entries)
+                    PeriodCard(date, today, periodDays, flow, options, entries)
                     val quick = quickOptions(history, categories, options, 8)
                     if (quick.isNotEmpty()) FrequentCard(date, quick, entries, history.any { it.optionId != null })
                 }
@@ -173,23 +174,42 @@ fun LogSheet(date: LocalDate, today: LocalDate, onDate: (LocalDate) -> Unit, onC
 
 /** Regla: interruptor claro y escala de flujo con gotas, más coágulos aparte. */
 @Composable
-private fun PeriodCard(date: LocalDate, inPeriod: Boolean, flow: Category?, options: List<Option>, entries: List<Entry>) {
+private fun PeriodCard(date: LocalDate, today: LocalDate, periodDays: Set<LocalDate>, flow: Category?, options: List<Option>, entries: List<Entry>) {
     val context = LocalContext.current
     val cycle = LocalCycleColors.current
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = cycle.periodSoft, contentColor = cycle.onPeriodSoft) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
-                    .selectable(inPeriod, role = Role.Switch) { context.write { setPeriodDay(date, !inPeriod) } }
-                    .padding(4.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 IconBadge(MiaIcons.vector("flow"), cycle.period, cycle.onPeriod, 44.dp)
                 Column(Modifier.weight(1f)) {
                     Text("Regla", style = MaterialTheme.typography.titleMedium)
-                    Text(if (inPeriod) "Marcado como día de regla" else "Toca para marcar este día", style = MaterialTheme.typography.bodySmall)
+                    Text("Toca el primer día y luego el último", style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(inPeriod, null, colors = SwitchDefaults.colors(checkedTrackColor = cycle.period, checkedThumbColor = cycle.onPeriod))
+            }
+            // Se abre por el mes del día que se está registrando.
+            var shown by rememberSaveable(date) { mutableStateOf(YearMonth.from(date).toString()) }
+            val month = YearMonth.parse(shown)
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface) {
+                Column(Modifier.padding(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton({ shown = month.minusMonths(1).toString() }) {
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Mes anterior")
+                        }
+                        Text(month.format(periodMonthFormat).replaceFirstChar { it.uppercase() }, Modifier.weight(1f),
+                            textAlign = TextAlign.Center, style = MaterialTheme.typography.titleSmall)
+                        IconButton({ shown = month.plusMonths(1).toString() }, enabled = month < YearMonth.from(today)) {
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Mes siguiente")
+                        }
+                    }
+                    WeekHeader()
+                    PeriodMonth(month, periodDays, today, true) { day ->
+                        val next = togglePeriodDay(periodDays, day, today)
+                        context.write {
+                            (next - periodDays).sorted().forEach { setPeriodDay(it, true) }
+                            (periodDays - next).forEach { setPeriodDay(it, false) }
+                        }
+                    }
+                }
             }
             if (flow == null) return@Column
             val flowOptions = options.filter { it.categoryId == flow.id && !it.hidden }
@@ -197,7 +217,7 @@ private fun PeriodCard(date: LocalDate, inPeriod: Boolean, flow: Category?, opti
             val extras = flowOptions.filter { it.key !in FLOW_LEVELS }
             val own = entries.filter { it.categoryId == flow.id }
             val chosen = levels.firstOrNull { o -> own.any { it.optionId == o.id } }
-            Text("Cantidad" + (chosen?.let { " · ${it.name}" } ?: ": elige un nivel"), style = MaterialTheme.typography.labelLarge)
+            Text("Cantidad el ${date.short()}" + (chosen?.let { " · ${it.name}" } ?: ": elige un nivel"), style = MaterialTheme.typography.labelLarge)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 levels.forEachIndexed { i, option ->
                     val selected = own.any { it.optionId == option.id }
@@ -253,10 +273,14 @@ private fun FlowLevel(option: Option, selected: Boolean, modifier: Modifier, onC
 private fun FrequentCard(date: LocalDate, quick: List<Pair<Category, Option>>, entries: List<Entry>, learned: Boolean) {
     val context = LocalContext.current
     Section(if (learned) "Lo que más usas" else "Para empezar", Icons.Rounded.Star) {
-        Grid(quick) { (category, option), width ->
-            val selected = entries.any { it.categoryId == category.id && it.optionId == option.id }
-            OptionBubble(option.icon, option.name, selected, category.tint(), width) {
-                context.write { if (selected) removeEntry(date, category.id, option.id) else saveEntry(Entry(date, category.id, option.id)) }
+        byCategory(quick).forEach { (category, options) ->
+            Text(category.name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { heading() })
+            Grid(options) { option, width ->
+                val selected = entries.any { it.categoryId == category.id && it.optionId == option.id }
+                OptionBubble(option.icon, option.name, selected, category.tint(), width) {
+                    context.write { if (selected) removeEntry(date, category.id, option.id) else saveEntry(Entry(date, category.id, option.id)) }
+                }
             }
         }
     }

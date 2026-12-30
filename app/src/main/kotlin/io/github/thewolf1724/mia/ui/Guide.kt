@@ -39,7 +39,7 @@ fun GuidePage(page: Int) {
         1 -> "Registra con +" to "El botón redondo del centro abre el registro del día. Toca «Me ha venido» cuando empiece la regla " +
             "y marca cómo estás con un toque: síntomas, ánimo, flujo, sueño… Lo que más uses aparecerá primero."
         2 -> "Tu calendario" to "Desliza entre meses. Los días de regla van rellenos; los previstos, con borde. Toca un día para ver " +
-            "o editar lo registrado, o usa «Editar días de regla» para marcar varios a la vez."
+            "o editar lo registrado, o usa el calendario de «Regla» al registrar, o «Editar días de regla»: toca el primer día y luego el último."
         else -> "Avisos y a tu manera" to "En Ajustes eliges los recordatorios y sus horas, y en «Categorías y opciones» ocultas lo " +
             "que no uses o creas lo tuyo con su icono. Puedes volver a ver esta guía en Ajustes."
     }

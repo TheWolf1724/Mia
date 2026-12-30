@@ -79,6 +79,7 @@ fun CalendarScreen(today: LocalDate, onOpen: (LocalDate) -> Unit) {
     val logged = entries.map { it.date }.toSet()
     val dayFlow = remember(selectedDay) { repo.entries(selected, selected) }
     val dayEntries by dayFlow.collectAsStateWithLifecycle(emptyList())
+    if (editing) PeriodEditor(month.atDay(1), today) { editing = false }
 
     fun marks(d: LocalDate): Marks {
         val upcoming = forecast?.upcoming.orEmpty()
@@ -111,15 +112,6 @@ fun CalendarScreen(today: LocalDate, onOpen: (LocalDate) -> Unit) {
                 }
             }
             Legend(settings.showFertile)
-            if (editing) Surface(shape = MaterialTheme.shapes.medium, color = LocalCycleColors.current.periodSoft,
-                contentColor = LocalCycleColors.current.onPeriodSoft) {
-                Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.TouchApp, null, Modifier.size(20.dp))
-                    Text("Toca los días para marcar o quitar la regla", Modifier.weight(1f).padding(horizontal = 10.dp),
-                        style = MaterialTheme.typography.bodyMedium)
-                    TextButton({ editing = false }) { Text("Hecho") }
-                }
-            }
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(Modifier.padding(8.dp)) {
                     Row(Modifier.padding(vertical = 6.dp)) {
@@ -131,65 +123,23 @@ fun CalendarScreen(today: LocalDate, onOpen: (LocalDate) -> Unit) {
                     HorizontalPager(pager, Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, beyondViewportPageCount = 0) { page ->
                         val m = YearMonth.from(today).plusMonths((page - HOME).toLong())
                         MonthGrid(m) { day ->
-                            val enabled = !editing || day <= today
-                            DayCell(day, marks(day), day == today, !editing && day == selected, enabled) {
-                                if (editing) {
-                                    val on = day !in periodDays
-                                    context.write { setPeriodDay(day, on) }
-                                } else selectedDay = day.toEpochDay()
-                            }
+                            DayCell(day, marks(day), day == today, day == selected, true) { selectedDay = day.toEpochDay() }
                         }
                     }
                 }
             }
-            if (!editing) OutlinedButton({ editing = true }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+            OutlinedButton({ editing = true }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 Icon(MiaIcons.vector("flow"), null, Modifier.size(18.dp), LocalCycleColors.current.period)
                 Spacer(Modifier.width(8.dp))
                 Text("Editar días de regla")
             }
-            if (!editing) PastPeriod(today)
-            if (!editing) DayPanel(selected, today, marks(selected), dayEntries.filter { it.date == selected }.mapNotNull { e ->
+            DayPanel(selected, today, marks(selected), dayEntries.filter { it.date == selected }.mapNotNull { e ->
                 val c = categories.firstOrNull { it.id == e.categoryId } ?: return@mapNotNull null
                 e.optionId?.let { id -> options.firstOrNull { it.id == id }?.name }
                     ?: e.value?.let { "${c.name}: ${it.clean()} ${c.unit}".trim() }
                     ?: e.text?.let { "${c.name}" }
             }, onOpen)
         }
-    }
-}
-
-/** Apunta de una vez una regla antigua, del primer al último día: nada se supone. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PastPeriod(today: LocalDate) {
-    val context = LocalContext.current
-    var open by rememberSaveable { mutableStateOf(false) }
-    TextButton({ open = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Añadir una regla anterior") }
-    if (!open) return
-    val state = rememberDateRangePickerState(selectableDates = object : SelectableDates {
-        override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= today.utcMillis()
-        override fun isSelectableYear(year: Int) = year <= today.year
-    })
-    val start = state.selectedStartDateMillis?.let { LocalDate.ofEpochDay(it / 86_400_000) }
-    val end = state.selectedEndDateMillis?.let { LocalDate.ofEpochDay(it / 86_400_000) } ?: start
-    val days = if (start != null && end != null) ChronoUnit.DAYS.between(start, end).toInt() + 1 else 0
-    DatePickerDialog(
-        onDismissRequest = { open = false },
-        confirmButton = {
-            TextButton({
-                open = false
-                context.write { (0 until days).forEach { setPeriodDay(start!!.plusDays(it.toLong()), true) } }
-                context.toast(if (days == 1) "Apuntado 1 día de regla" else "Apuntados $days días de regla")
-            }, enabled = days in 1..14) { Text("Apuntar") }
-        },
-        dismissButton = { TextButton({ open = false }) { Text("Cancelar") } },
-    ) {
-        DateRangePicker(state, Modifier.weight(1f),
-            title = {
-                Text(if (days > 14) "Como mucho 14 días: revisa las fechas" else "Primer y último día de esa regla",
-                    Modifier.padding(start = 24.dp, top = 16.dp),
-                    color = if (days > 14) MaterialTheme.colorScheme.error else Color.Unspecified)
-            })
     }
 }
 
@@ -257,6 +207,7 @@ private fun DayCell(day: LocalDate, m: Marks, isToday: Boolean, selected: Boolea
         if (m.ovulation) circle = circle.border(2.5.dp, colors.ovulation, CircleShape)
         else if (isToday && !m.period) circle = circle.border(2.dp, scheme.onSurface, CircleShape)
         Box(circle, Alignment.Center) {
+            LimitedFontScale {
             Text(
                 day.dayOfMonth.toString(),
                 style = MaterialTheme.typography.bodyLarge,
@@ -268,6 +219,7 @@ private fun DayCell(day: LocalDate, m: Marks, isToday: Boolean, selected: Boolea
                     else -> scheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f)
                 },
             )
+            }
         }
         // Hoy se distingue también con regla u ovulación.
         if (isToday) Box(Modifier.align(Alignment.TopCenter).width(14.dp).height(3.dp).clip(CircleShape).background(scheme.onSurface))
